@@ -187,12 +187,6 @@ table.grid th.num, table.grid td.num { text-align: right; }
 .champ-inputs input { flex: 1; min-width: 100px; }
 .field-label { font-size: 11px; color: var(--muted); min-width: 64px; }
 
-.admin-gate {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 12px; border: 1px dashed #384056; border-radius: 10px;
-  margin-bottom: 14px; color: var(--muted); font-size: 13px;
-}
-.admin-gate input { max-width: 160px; }
 .member-list { list-style: none; padding: 0; margin: 0; }
 .member {
   display: flex; align-items: center; gap: 10px; padding: 8px 10px;
@@ -237,7 +231,127 @@ table.grid th.num, table.grid td.num { text-align: right; }
   display: flex; align-items: center; gap: 10px; padding: 6px 0; flex-wrap: wrap;
 }
 .champ-list .name { min-width: 84px; }
-.champ-list input { flex: 1; min-width: 160px; }
+
+.kda-inputs { display: inline-flex; align-items: center; gap: 3px; }
+.kda { width: 34px; padding: 5px 4px; text-align: center; }
+
+/* ── 챔프 선택기 ──────────────────────── */
+.champ-trigger {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+  padding: 4px 10px 4px 4px; border-radius: 999px; cursor: pointer; font-family: inherit; font-size: 12px;
+}
+.champ-trigger:hover { border-color: #46536b; }
+.champ-thumb { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
+
+.champ-modal-backdrop {
+  position: fixed; inset: 0; background: rgba(6, 8, 14, .6);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 50; padding: 20px;
+}
+.champ-modal {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px; width: min(640px, 100%); max-height: 80vh;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.champ-modal-head { display: flex; gap: 8px; align-items: center; }
+.champ-modal-head input { flex: 1; }
+.champ-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px; overflow-y: auto; padding-right: 4px;
+}
+.champ-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
+  padding: 6px 4px; cursor: pointer; color: var(--text); font-family: inherit; font-size: 11px;
+}
+.champ-cell:hover { background: var(--panel-2); }
+.champ-cell.on { border-color: var(--accent); background: #1a2038; }
+.champ-cell img { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; }
+.champ-cell span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 72px; }
+
+/* ── 아이덴티티 ───────────────────────── */
+.identity-card { max-width: 480px; margin: 60px auto 0; }
+.identity-card h2 { margin-bottom: 6px; }
+
+/* ── 대시보드 ─────────────────────────── */
+.dash-cta {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+}
+.dash-cta h2 { margin-bottom: 2px; }
+.kpi-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px; margin-bottom: 16px;
+}
+.kpi-card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 4px;
+}
+.kpi-label { font-size: 11px; color: var(--muted); }
+.kpi-value { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.kpi-sub { font-size: 12px; color: var(--muted); }
+
+/* ── 달력 ─────────────────────────────── */
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.cal-dow { text-align: center; font-size: 11px; color: var(--muted); padding-bottom: 4px; }
+.cal-cell {
+  aspect-ratio: 1; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel-2); color: var(--text); cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; font-family: inherit; padding: 4px; transition: all .14s;
+}
+.cal-cell:hover { border-color: #46536b; }
+.cal-cell.blank { background: transparent; border: none; cursor: default; }
+.cal-cell.today { border-color: var(--accent); }
+.cal-cell.has { background: #182238; }
+.cal-day { font-size: 12px; }
+.cal-count { font-size: 10px; color: var(--accent-2); }
+
+/* ── 세션(일자별 세트) ─────────────────── */
+.session-banned { margin-bottom: 14px; }
+.session-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.session-set { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.set-head {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  background: var(--panel-2); border: none; color: var(--text);
+  padding: 10px 14px; cursor: pointer; font-family: inherit; font-size: 13px;
+  text-align: left;
+}
+.set-head:hover { background: #1f2635; }
+.session-set .simple-list { padding: 4px 14px 10px; }
+
+/* ── 참가자 뽑기 / 수동 배정 ───────────── */
+.picker-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.picker-col {
+  border: 1px dashed var(--line); border-radius: 10px; padding: 10px; min-height: 80px;
+}
+.chip.drag {
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+  padding: 5px 11px; border-radius: 999px; font-size: 12px; cursor: grab;
+  font-family: inherit;
+}
+.chip.drag:active { cursor: grabbing; }
+.chip.drag.on { border-color: var(--accent); background: #1a2038; }
+
+.manual-pool {
+  display: flex; gap: 6px; flex-wrap: wrap; min-height: 40px;
+  padding: 10px; border: 1px dashed var(--line); border-radius: 10px; margin-bottom: 14px;
+}
+.manual-grid {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 14px;
+}
+.manual-cell {
+  border: 1px dashed var(--line); border-radius: 10px; padding: 10px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  min-height: 70px; justify-content: center; background: var(--panel-2);
+}
+.manual-cell.filled { border-style: solid; border-color: var(--accent-2); }
+
+@media (max-width: 780px) {
+  .picker-cols { grid-template-columns: 1fr; }
+  .manual-grid { grid-template-columns: repeat(2, 1fr); }
+}
 
 /* ── 토스트 ───────────────────────────── */
 .toast {

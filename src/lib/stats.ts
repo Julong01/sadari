@@ -118,3 +118,78 @@ export function usedChampionsAll(matches: MatchRecord[]): string[] {
 export function playerById(players: Player[], id: string): Player | undefined {
   return players.find((p) => p.id === id)
 }
+
+/** 로컬 타임존 기준 YYYY-MM-DD. 달력·세션은 전부 이 키로 판을 묶는다. */
+export function dateKey(ts: number): string {
+  const d = new Date(ts)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+export interface ChampPickCount {
+  champion: string
+  count: number
+}
+
+/** 전체 기록에서 가장 많이 픽힌 챔프 — 개인 승률과 별개로 "요즘 유행"을 보는 용도. */
+export function champPickCounts(matches: MatchRecord[]): ChampPickCount[] {
+  const acc = new Map<string, number>()
+  for (const m of matches) {
+    for (const c of m.champions) {
+      const champ = c.champion.trim()
+      if (!champ) continue
+      acc.set(champ, (acc.get(champ) ?? 0) + 1)
+    }
+  }
+  return [...acc.entries()]
+    .map(([champion, count]) => ({ champion, count }))
+    .sort((a, b) => b.count - a.count)
+}
+
+export interface StreakRecord {
+  playerId: string
+  longestWinStreak: number
+  longestLossStreak: number
+}
+
+/**
+ * 역대 최다 연승·연패. 세션 단위가 아니라 전체 기간 누적으로 본다 —
+ * 대시보드는 "역대 기록판"이지 "지금 이 세션 스트릭"이 아니다.
+ */
+export function longestStreaks(matches: MatchRecord[]): StreakRecord[] {
+  const byPlayer = new Map<string, MatchRecord[]>()
+  for (const m of matches) {
+    if (m.winner === 'NONE') continue
+    for (const row of m.lanes) {
+      if (!row.team) continue
+      const list = byPlayer.get(row.playerId)
+      if (list) list.push(m)
+      else byPlayer.set(row.playerId, [m])
+    }
+  }
+
+  const records: StreakRecord[] = []
+  for (const [playerId, list] of byPlayer) {
+    const sorted = [...list].sort((a, b) => a.createdAt - b.createdAt)
+    let curWin = 0
+    let curLoss = 0
+    let bestWin = 0
+    let bestLoss = 0
+    for (const m of sorted) {
+      const row = m.lanes.find((l) => l.playerId === playerId)!
+      if (row.team === m.winner) {
+        curWin += 1
+        curLoss = 0
+      } else {
+        curLoss += 1
+        curWin = 0
+      }
+      bestWin = Math.max(bestWin, curWin)
+      bestLoss = Math.max(bestLoss, curLoss)
+    }
+    records.push({ playerId, longestWinStreak: bestWin, longestLossStreak: bestLoss })
+  }
+  return records
+}

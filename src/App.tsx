@@ -1,36 +1,63 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import FearlessPanel from './components/FearlessPanel'
+import CalendarView from './components/CalendarView'
+import Dashboard from './components/Dashboard'
+import IdentityGate from './components/IdentityGate'
 import LadderStage from './components/LadderStage'
+import ManualAssign from './components/ManualAssign'
 import MemberPool from './components/MemberPool'
+import ParticipantPicker from './components/ParticipantPicker'
 import RecordMatch from './components/RecordMatch'
-import StatsPanel from './components/StatsPanel'
+import SessionView from './components/SessionView'
 import TeamResult, { type Assignment } from './components/TeamResult'
 import { shuffle } from './lib/ladder'
+import { clearMyId, loadMyId, saveMyId } from './lib/identity'
+import { pullRemoteState, pushMatch, pushPlayer, removeRemotePlayer } from './lib/remoteSync'
+import { optimizeTeams, suggestLanePairs } from './lib/scoring'
 import { buildSlots } from './lib/slots'
 import { exportState, importState, loadState, saveState, uid } from './lib/storage'
-import type { AppState, MatchOutcome } from './types'
+import { dateKey, playerById, usedChampionsAll } from './lib/stats'
+import { LANES, type AppState, type MatchOutcome, type MatchRecord, type Player } from './types'
 import './styles.css'
 
-type Tab = 'draft' | 'members' | 'stats' | 'fearless'
+type View = 'dashboard' | 'calendar' | 'session' | 'draft' | 'members'
+/** 새 세트 화면 안에서의 단계 — 참가자를 다 뽑기 전엔 방법을 고를 수 없다. */
+type DraftMode = 'pick' | 'ladder' | 'manual'
+
+const PARTY_SIZE = 10 // 5v5 고정
 
 export default function App() {
   const [state, setState] = useState<AppState>(loadState)
-  const [tab, setTab] = useState<Tab>('draft')
+  const [meId, setMeId] = useState<string | null>(loadMyId)
+  const [view, setView] = useState<View>('dashboard')
+  const [sessionDate, setSessionDate] = useState<string>(() => dateKey(Date.now()))
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [assignments, setAssignments] = useState<Assignment[] | null>(null)
   const [confirmed, setConfirmed] = useState<Assignment[] | null>(null)
-  const [sessionIds, setSessionIds] = useState<string[]>([])
-  const [slotMode, setSlotMode] = useState<'auto' | 'teams' | 'lanes' | 'numbers'>('auto')
+  const [draftMode, setDraftMode] = useState<DraftMode>('pick')
   const [toast, setToast] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => saveState(state), [state])
+
+  // Supabase가 설정돼 있으면(.env.local) 뜰 때 한 번 원격 players/matches로 덮어쓴다.
+  // 설정 안 돼 있으면 pullRemoteState가 null을 반환하고 그냥 로컬로 계속 간다.
+  useEffect(() => {
+    pullRemoteState()
+      .then((remote) => {
+        if (!remote) return
+        setState((s) => ({ ...s, players: remote.players, matches: remote.matches }))
+      })
+      .catch(() => setToast('원격 동기화 실패 — 로컬로 계속합니다'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (!toast) return
     const t = window.setTimeout(() => setToast(null), 2600)
     return () => window.clearTimeout(t)
   }, [toast])
+
+  const me = meId ? playerById(state.players, meId) : undefined
 
   const picked = useMemo(
     // 사다리 출발 순서까지 고정이면 재미가 없다. 고른 순서를 매번 섞는다.
@@ -39,13 +66,29 @@ export default function App() {
     [selectedIds, state.players],
   )
 
-  const slots = useMemo(() => {
-    const built = buildSlots(picked.length, slotMode)
-    // 도착 칸이 인원과 안 맞으면(예: 7명인데 '라인만' 선택) 배정이 통째로 깨진다. 번호로 되돌린다.
-    return built.length === picked.length ? built : buildSlots(picked.length, 'numbers')
-  }, [picked.length, slotMode])
+  const slots = useMemo(() => buildSlots(picked.length, 'auto'), [picked.length])
 
   const rerollsLeft = Math.floor(state.stamps / state.stampsPerReroll)
+  const todayKey = dateKey(Date.now())
+  const bannedToday = useMemo(
+    () => usedChampionsAll(state.matches.filter((m) => dateKey(m.createdAt) === todayKey)),
+    [state.matches, todayKey],
+  )
+
+  function handleChangePlayers(next: Player[]) {
+    const prevById = new Map(state.players.map((p) => [p.id, p]))
+    const nextIds = new Set(next.map((p) => p.id))
+    for (const p of next) {
+      const prev = prevById.get(p.id)
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(p)) {
+        pushPlayer(p).catch(() => setToast('동기화 실패 — 이 기기엔 저장됐습니다'))
+      }
+    }
+    for (const p of state.players) {
+      if (!nextIds.has(p.id)) removeRemotePlayer(p.id).catch(() => {})
+    }
+    setState((s) => ({ ...s, players: next }))
+  }
 
   function handleResolved(mapping: { playerId: string; slotIndex: number }[]) {
     const next: Assignment[] = mapping
@@ -59,17 +102,53 @@ export default function App() {
     setConfirmed(null)
   }
 
-  function saveMatch(winner: MatchOutcome, champions: { playerId: string; champion: string }[]) {
+  /** 사다리 없이 바로 — 라인 배정 + optimizeTeams(라인 내 스왑)로 밸런스를 맞춘 팀을 제안한다. */
+  function handleBalanceSuggest() {
+    const tenSlots = buildSlots(PARTY_SIZE, 'teams')
+    const pairs = optimizeTeams(suggestLanePairs(picked))
+    const next: Assignment[] = []
+    for (const pair of pairs) {
+      if (!pair.lane) continue // suggestLanePairs는 항상 라인을 채우므로 실제로는 안 옴
+      const li = LANES.indexOf(pair.lane)
+      next.push({ slot: tenSlots[li], player: pair.a })
+      next.push({ slot: tenSlots[5 + li], player: pair.b })
+    }
+    next.sort((a, b) => tenSlots.indexOf(a.slot) - tenSlots.indexOf(b.slot))
+    setAssignments(next)
+    setConfirmed(null)
+  }
+
+  function resetDraft() {
+    setSelectedIds([])
+    setAssignments(null)
+    setConfirmed(null)
+    setDraftMode('pick')
+  }
+
+  function saveMatch(winner: MatchOutcome, champions: MatchRecord['champions']) {
     if (!confirmed) return
     const draftId = uid()
     const matchId = uid()
+    const match = {
+      id: matchId,
+      draftId,
+      createdAt: Date.now(),
+      winner,
+      lanes: confirmed.map((a) => ({
+        playerId: a.player.id,
+        team: a.slot.team,
+        lane: a.slot.lane,
+      })),
+      champions: champions.filter((c) => c.champion),
+    }
+    pushMatch(match).catch(() => setToast('동기화 실패 — 이 기기엔 저장됐습니다'))
     setState((s) => ({
       ...s,
       drafts: [
         ...s.drafts,
         {
           id: draftId,
-          createdAt: Date.now(),
+          createdAt: match.createdAt,
           rerolled: false,
           assignments: confirmed.map((a) => ({
             slot: a.slot.label,
@@ -79,26 +158,14 @@ export default function App() {
           })),
         },
       ],
-      matches: [
-        ...s.matches,
-        {
-          id: matchId,
-          draftId,
-          createdAt: Date.now(),
-          winner,
-          lanes: confirmed.map((a) => ({
-            playerId: a.player.id,
-            team: a.slot.team,
-            lane: a.slot.lane,
-          })),
-          champions: champions.filter((c) => c.champion),
-        },
-      ],
+      matches: [...s.matches, match],
       stamps: s.stamps + 1,
     }))
-    setSessionIds((ids) => [...ids, matchId])
     setAssignments(null)
     setConfirmed(null)
+    setSelectedIds([])
+    setSessionDate(todayKey)
+    setView('session')
     setToast('기록 완료 — 스탬프 +1')
   }
 
@@ -112,6 +179,21 @@ export default function App() {
 
   const stampDots = Array.from({ length: state.stampsPerReroll }, (_, i) => i < state.stamps % state.stampsPerReroll)
 
+  if (!me) {
+    return (
+      <IdentityGate
+        players={state.players}
+        onLogin={(id) => { saveMyId(id); setMeId(id) }}
+        onRegister={(player) => {
+          pushPlayer(player).catch(() => setToast('동기화 실패 — 이 기기엔 저장됐습니다'))
+          setState((s) => ({ ...s, players: [...s.players, player] }))
+          saveMyId(player.id)
+          setMeId(player.id)
+        }}
+      />
+    )
+  }
+
   return (
     <div className="app">
       <header className="topbar">
@@ -121,6 +203,11 @@ export default function App() {
             <h1>사다리 드래프트</h1>
             <p className="muted">포지션은 운으로, 팀은 점수로</p>
           </div>
+        </div>
+
+        <div className="row-gap">
+          <span className="muted">{me.name}님</span>
+          <button className="btn ghost" onClick={() => { clearMyId(); setMeId(null) }}>다른 사람으로</button>
         </div>
 
         <div className="stamp-area" title={`${state.stampsPerReroll}개 모으면 리롤 1회`}>
@@ -159,38 +246,82 @@ export default function App() {
 
       <nav className="tabs">
         {([
-          ['draft', '사다리'],
+          ['dashboard', '대시보드'],
+          ['calendar', '달력'],
           ['members', `멤버 ${state.players.length}`],
-          ['stats', `전적 ${state.matches.length}`],
-          ['fearless', '피어리스'],
-        ] as [Tab, string][]).map(([id, label]) => (
-          <button key={id} className={`tab ${tab === id ? 'on' : ''}`} onClick={() => setTab(id)}>
+        ] as [View, string][]).map(([id, label]) => (
+          <button key={id} className={`tab ${view === id ? 'on' : ''}`} onClick={() => setView(id)}>
             {label}
           </button>
         ))}
       </nav>
 
       <main>
-        {tab === 'draft' && (
+        {view === 'dashboard' && (
+          <Dashboard
+            players={state.players}
+            matches={state.matches}
+            onStartToday={() => { setSessionDate(todayKey); setView('session') }}
+          />
+        )}
+
+        {view === 'calendar' && (
+          <CalendarView
+            matches={state.matches}
+            onSelectDate={(key) => { setSessionDate(key); setView('session') }}
+          />
+        )}
+
+        {view === 'session' && (
+          <SessionView
+            date={sessionDate}
+            matches={state.matches}
+            players={state.players}
+            onBack={() => setView('calendar')}
+            onStartSet={sessionDate === todayKey ? () => { resetDraft(); setView('draft') } : undefined}
+          />
+        )}
+
+        {view === 'draft' && (
           <>
             <div className="card slim">
               <div className="stage-head">
-                <h2>참가 {picked.length}명</h2>
+                <h2>새 세트 · 참가 {selectedIds.length}/{PARTY_SIZE}명</h2>
                 <div className="row-gap">
-                  <select value={slotMode} onChange={(e) => setSlotMode(e.target.value as typeof slotMode)}>
-                    <option value="auto">자동</option>
-                    <option value="teams">2팀 × 라인</option>
-                    <option value="lanes">라인만</option>
-                    <option value="numbers">번호만</option>
-                  </select>
-                  <button className="btn ghost" onClick={() => setTab('members')}>멤버 고르기</button>
+                  {(assignments || draftMode !== 'pick') && (
+                    <button className="btn ghost" onClick={resetDraft}>처음부터</button>
+                  )}
+                  <button className="btn ghost" onClick={() => setView('session')}>‹ 세션으로</button>
                 </div>
               </div>
-              {picked.length === 0 && <p className="empty">「멤버」 탭에서 참가자를 선택하세요.</p>}
             </div>
 
-            {picked.length > 0 && (
+            {!assignments && draftMode === 'pick' && (
+              <>
+                <ParticipantPicker
+                  players={state.players.filter((p) => p.active)}
+                  pickedIds={selectedIds}
+                  onChange={setSelectedIds}
+                />
+                {selectedIds.length === PARTY_SIZE ? (
+                  <div className="card slim row-gap">
+                    <span className="muted">팀 구성 방법을 고르세요</span>
+                    <button className="btn primary" onClick={() => setDraftMode('ladder')}>랜덤 사다리</button>
+                    <button className="btn primary" onClick={handleBalanceSuggest}>밸런스 추천</button>
+                    <button className="btn primary" onClick={() => setDraftMode('manual')}>수동 배정</button>
+                  </div>
+                ) : (
+                  <p className="empty">정확히 {PARTY_SIZE}명이어야 팀을 짤 수 있습니다.</p>
+                )}
+              </>
+            )}
+
+            {!assignments && draftMode === 'ladder' && (
               <LadderStage players={picked} slots={slots} onResolved={handleResolved} />
+            )}
+
+            {!assignments && draftMode === 'manual' && (
+              <ManualAssign players={picked} onConfirm={(a) => { setAssignments(a); setConfirmed(null) }} />
             )}
 
             {assignments && (
@@ -201,29 +332,20 @@ export default function App() {
               />
             )}
 
-            {confirmed && <RecordMatch assignments={confirmed} onSave={saveMatch} />}
+            {confirmed && (
+              <RecordMatch assignments={confirmed} onSave={saveMatch} banned={bannedToday} />
+            )}
           </>
         )}
 
-        {tab === 'members' && (
+        {view === 'members' && (
           <MemberPool
             players={state.players}
             presets={state.presets}
             selectedIds={selectedIds}
-            onChangePlayers={(players) => setState((s) => ({ ...s, players }))}
+            onChangePlayers={handleChangePlayers}
             onChangePresets={(presets) => setState((s) => ({ ...s, presets }))}
             onChangeSelected={setSelectedIds}
-          />
-        )}
-
-        {tab === 'stats' && <StatsPanel players={state.players} matches={state.matches} />}
-
-        {tab === 'fearless' && (
-          <FearlessPanel
-            players={state.players}
-            matches={state.matches}
-            sessionIds={sessionIds}
-            onChangeSession={setSessionIds}
           />
         )}
       </main>

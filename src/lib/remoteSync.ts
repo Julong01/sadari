@@ -1,0 +1,157 @@
+/**
+ * Supabase 동기화. 여기 있는 매핑 함수(rowToPlayer 등)는 순수 함수라 네트워크 없이
+ * 테스트할 수 있다 — 실제 fetch가 도는 함수들은 크루 프로젝트가 있어야 검증 가능하다.
+ *
+ * 공유되는 건 players/matches뿐이다. presets·drafts·stamps는 기기별 개인 편의 기능이라
+ * 로컬에만 남긴다(docs/db.md 참고).
+ */
+import { dateKey } from './stats'
+import { getCrewId, getSupabaseClient, isSupabaseConfigured } from './supabase'
+import { LANES, type Lane, type MatchOutcome, type MatchRecord, type Player } from '../types'
+
+interface PlayerRow {
+  id: string
+  crew_id: string
+  name: string
+  tier: string
+  division: number | null
+  possible_lanes: string[]
+  main_champions: string[]
+  manual_score: number
+  active: boolean
+}
+
+interface MatchRow {
+  id: string
+  crew_id: string
+  session_key: string
+  played_at: string
+  winner: string | null
+}
+
+interface MatchSlotRow {
+  match_id: string
+  player_id: string
+  team: string
+  lane: string
+  champion: string | null
+}
+
+export function playerToRow(p: Player, crewId: string): PlayerRow {
+  return {
+    id: p.id,
+    crew_id: crewId,
+    name: p.name,
+    tier: p.tier,
+    division: p.division,
+    possible_lanes: p.possibleLanes,
+    main_champions: p.mainChampions,
+    manual_score: p.manualScore,
+    active: p.active,
+  }
+}
+
+export function rowToPlayer(row: PlayerRow): Player {
+  return {
+    id: row.id,
+    name: row.name,
+    tier: row.tier as Player['tier'],
+    division: (row.division ?? 4) as Player['division'],
+    possibleLanes: (row.possible_lanes ?? []).filter((l): l is Lane => (LANES as readonly string[]).includes(l)),
+    mainChampions: row.main_champions ?? [],
+    manualScore: row.manual_score,
+    active: row.active,
+  }
+}
+
+/**
+ * 5v5(팀+라인 10칸)로 온전히 채워진 판만 공유 저장한다 — match_slot의
+ * team/lane not-null 제약과도 맞고, 캐주얼(인원수 자유) 판은 굳이 셋이서
+ * 볼 것도 없어 로컬에만 남는다.
+ */
+export function matchToRows(m: MatchRecord, crewId: string): { match: MatchRow; slots: MatchSlotRow[] } | null {
+  const slots = m.lanes
+    .filter((l): l is { playerId: string; team: string; lane: Lane } => !!l.team && !!l.lane)
+    .map((l) => ({
+      match_id: m.id,
+      player_id: l.playerId,
+      team: l.team,
+      lane: l.lane,
+      champion: m.champions.find((c) => c.playerId === l.playerId)?.champion || null,
+    }))
+  if (slots.length !== 10) return null
+
+  return {
+    match: {
+      id: m.id,
+      crew_id: crewId,
+      session_key: dateKey(m.createdAt),
+      played_at: new Date(m.createdAt).toISOString(),
+      winner: m.winner === 'NONE' ? null : m.winner,
+    },
+    slots,
+  }
+}
+
+export function rowsToMatch(row: MatchRow, slotRows: MatchSlotRow[]): MatchRecord {
+  return {
+    id: row.id,
+    draftId: row.id, // 원격엔 드래프트 감사기록이 없다 — 안 쓰이는 필드라 자기 id로 채운다.
+    createdAt: new Date(row.played_at).getTime(),
+    winner: (row.winner ?? 'NONE') as MatchOutcome,
+    lanes: slotRows.map((s) => ({ playerId: s.player_id, team: s.team, lane: s.lane as Lane })),
+    champions: slotRows
+      .filter((s) => s.champion)
+      .map((s) => ({ playerId: s.player_id, champion: s.champion! })),
+  }
+}
+
+export async function pullRemoteState(): Promise<{ players: Player[]; matches: MatchRecord[] } | null> {
+  if (!isSupabaseConfigured()) return null
+  const supabase = getSupabaseClient()
+  const [playersRes, matchesRes, slotsRes] = await Promise.all([
+    supabase.from('player').select('*'),
+    supabase.from('match').select('*'),
+    supabase.from('match_slot').select('*'),
+  ])
+  if (playersRes.error) throw playersRes.error
+  if (matchesRes.error) throw matchesRes.error
+  if (slotsRes.error) throw slotsRes.error
+
+  const slotsByMatch = new Map<string, MatchSlotRow[]>()
+  for (const s of (slotsRes.data ?? []) as MatchSlotRow[]) {
+    const list = slotsByMatch.get(s.match_id)
+    if (list) list.push(s)
+    else slotsByMatch.set(s.match_id, [s])
+  }
+
+  return {
+    players: ((playersRes.data ?? []) as PlayerRow[]).map(rowToPlayer),
+    matches: ((matchesRes.data ?? []) as MatchRow[]).map((row) =>
+      rowsToMatch(row, slotsByMatch.get(row.id) ?? []),
+    ),
+  }
+}
+
+export async function pushPlayer(p: Player): Promise<void> {
+  if (!isSupabaseConfigured()) return
+  const { error } = await getSupabaseClient().from('player').upsert(playerToRow(p, getCrewId()))
+  if (error) throw error
+}
+
+export async function removeRemotePlayer(id: string): Promise<void> {
+  if (!isSupabaseConfigured()) return
+  const { error } = await getSupabaseClient().from('player').delete().eq('id', id)
+  if (error) throw error
+}
+
+export async function pushMatch(m: MatchRecord): Promise<void> {
+  if (!isSupabaseConfigured()) return
+  const rows = matchToRows(m, getCrewId())
+  if (!rows) return
+  const supabase = getSupabaseClient()
+  const { error: matchErr } = await supabase.from('match').upsert(rows.match)
+  if (matchErr) throw matchErr
+  const { error: slotErr } = await supabase.from('match_slot').upsert(rows.slots)
+  if (slotErr) throw slotErr
+}

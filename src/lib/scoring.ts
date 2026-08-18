@@ -1,4 +1,4 @@
-import { TIERS, TIERS_WITHOUT_DIVISION, type Lane, type Player, type Tier } from '../types'
+import { LANES, TIERS, TIERS_WITHOUT_DIVISION, type Lane, type Player, type Tier } from '../types'
 
 /**
  * 티어 기본 점수. 한 티어 = 400, 한 디비전 = 100.
@@ -132,6 +132,37 @@ export function toTeams(
     { name: names[0], members: pairs.map((p) => ({ player: p.a, lane: p.lane })) },
     { name: names[1], members: pairs.map((p) => ({ player: p.b, lane: p.lane })) },
   ]
+}
+
+/**
+ * 사다리 없이 바로 "밸런스 추천"할 때 쓴다. 라인부터 정해야 optimizeTeams(라인 내
+ * 스왑만 하는 함수)를 그대로 재사용할 수 있어서, 2단계로 나눈다:
+ *   1) 라인 배정 — 후보가 적은 라인(생라인 인원이 몰린 라인)부터 채워
+ *      "아무도 못 가는 라인"이 생기지 않게 한다.
+ *   2) 라인별 페어를 optimizeTeams에 넘겨 팀 스왑 최적해를 구한다(기존 로직 재사용).
+ */
+export function suggestLanePairs(players: Player[]): { lane: Lane; a: Player; b: Player }[] {
+  const scarcity = (lane: Lane) => players.filter((p) => p.possibleLanes.includes(lane)).length
+  const laneOrder = [...LANES].sort((a, b) => scarcity(a) - scarcity(b))
+
+  let pool = [...players]
+  const pairs: { lane: Lane; a: Player; b: Player }[] = []
+
+  for (const lane of laneOrder) {
+    const byFit = (a: Player, b: Player) => effectiveScore(b, lane) - effectiveScore(a, lane)
+    const eligible = pool.filter((p) => p.possibleLanes.includes(lane)).sort(byFit)
+    const picked = eligible.slice(0, 2)
+    // 후보가 모자라면(예: 이 라인 가능자가 1명뿐) 남은 풀에서 생라인 페널티를 감수하고 채운다.
+    while (picked.length < 2) {
+      const rest = pool.filter((p) => !picked.includes(p)).sort(byFit)
+      if (rest.length === 0) break
+      picked.push(rest[0])
+    }
+    const [a, b] = picked
+    pairs.push({ lane, a, b })
+    pool = pool.filter((p) => !picked.includes(p))
+  }
+  return pairs
 }
 
 export function formatTier(player: Player): string {

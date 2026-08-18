@@ -85,8 +85,14 @@ export interface MatchRecord {
   winner: MatchOutcome
   /** 이 판에서 각자 어떤 포지션이었는지 (분포 통계용) */
   lanes: { playerId: string; team: string | null; lane: Lane | null }[]
-  /** 피어리스: 이 판에서 쓴 챔프 */
-  champions: { playerId: string; champion: string }[]
+  /** 피어리스: 이 판에서 쓴 챔프. KDA는 옵션 — 안 적어도 기록 자체엔 지장 없다. */
+  champions: {
+    playerId: string
+    champion: string
+    kills?: number
+    deaths?: number
+    assists?: number
+  }[]
 }
 
 export interface AppState {
