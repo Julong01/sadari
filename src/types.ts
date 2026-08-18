@@ -104,6 +104,12 @@ export interface AppState {
   stamps: number
   /** 스탬프 몇 개로 리롤 1회인지 */
   stampsPerReroll: number
+  /**
+   * 날짜별 피어리스 초기화 시각. 그 날짜의 판 중 이 시각 이전 건 금지 목록에서 뺀다.
+   * 세션(=하루)이 진행되는 도중 멤버가 바뀌는 등으로 "여기서부터 새 피어리스 풀"이
+   * 필요할 때 버튼 하나로 갱신한다(판 기록 자체는 안 지움). 다른 날짜엔 영향 없다.
+   */
+  fearlessResets: Record<string, number>
 }
 
 export const EMPTY_STATE: AppState = {
@@ -112,5 +118,6 @@ export const EMPTY_STATE: AppState = {
   drafts: [],
   matches: [],
   stamps: 0,
+  fearlessResets: {},
   stampsPerReroll: 3,
 }

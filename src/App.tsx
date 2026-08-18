@@ -11,12 +11,12 @@ import SessionView from './components/SessionView'
 import TeamResult, { type Assignment } from './components/TeamResult'
 import { shuffle } from './lib/ladder'
 import { clearMyId, loadMyId, saveMyId } from './lib/identity'
-import { pullRemoteState, pushMatch, pushPlayer, removeRemotePlayer } from './lib/remoteSync'
+import { pullRemoteState, pushFearlessReset, pushMatch, pushPlayer, removeRemotePlayer } from './lib/remoteSync'
 import { optimizeTeams, suggestLanePairs } from './lib/scoring'
 import { buildSlots } from './lib/slots'
 import { exportState, importState, loadState, saveState, uid } from './lib/storage'
 import { dateKey, playerById, usedChampionsAll } from './lib/stats'
-import { LANES, type AppState, type MatchOutcome, type MatchRecord, type Player } from './types'
+import { EMPTY_STATE, LANES, type AppState, type MatchOutcome, type MatchRecord, type Player } from './types'
 import './styles.css'
 
 type View = 'dashboard' | 'calendar' | 'session' | 'draft' | 'members'
@@ -45,7 +45,12 @@ export default function App() {
     pullRemoteState()
       .then((remote) => {
         if (!remote) return
-        setState((s) => ({ ...s, players: remote.players, matches: remote.matches }))
+        setState((s) => ({
+          ...s,
+          players: remote.players,
+          matches: remote.matches,
+          fearlessResets: remote.fearlessResets,
+        }))
       })
       .catch(() => setToast('원격 동기화 실패 — 로컬로 계속합니다'))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,10 +75,21 @@ export default function App() {
 
   const rerollsLeft = Math.floor(state.stamps / state.stampsPerReroll)
   const todayKey = dateKey(Date.now())
+  const todayResetAt = state.fearlessResets[todayKey] ?? 0
   const bannedToday = useMemo(
-    () => usedChampionsAll(state.matches.filter((m) => dateKey(m.createdAt) === todayKey)),
-    [state.matches, todayKey],
+    () =>
+      usedChampionsAll(
+        state.matches.filter((m) => dateKey(m.createdAt) === todayKey && m.createdAt > todayResetAt),
+      ),
+    [state.matches, todayKey, todayResetAt],
   )
+
+  function resetFearless(date: string) {
+    const ts = Date.now()
+    setState((s) => ({ ...s, fearlessResets: { ...s.fearlessResets, [date]: ts } }))
+    pushFearlessReset(date, ts).catch(() => setToast('동기화 실패 — 이 기기엔 저장됐습니다'))
+    setToast('피어리스 초기화 — 이제부터 새로 쌓입니다')
+  }
 
   function handleChangePlayers(next: Player[]) {
     const prevById = new Map(state.players.map((p) => [p.id, p]))
@@ -169,6 +185,18 @@ export default function App() {
     setToast('기록 완료 — 스탬프 +1')
   }
 
+  /**
+   * 이 기기의 로컬 데이터만 지운다(더미로 테스트해본 것 등). Supabase가 설정돼 있으면
+   * 다음 로드 때 원격 players/matches로 다시 채워진다 — 공유 데이터 자체를 지우는 게
+   * 아니라 "이 브라우저가 들고 있던 로컬 상태"를 리셋하는 것.
+   */
+  function resetLocal() {
+    if (!window.confirm('이 기기의 로컬 데이터를 전부 지울까요? (공유 데이터는 안 지워집니다)')) return
+    setState(EMPTY_STATE)
+    clearMyId()
+    setMeId(null)
+  }
+
   function useReroll() {
     if (rerollsLeft < 1) return
     setState((s) => ({ ...s, stamps: s.stamps - s.stampsPerReroll }))
@@ -224,6 +252,7 @@ export default function App() {
         <div className="row-gap">
           <button className="btn ghost" onClick={() => exportState(state)}>내보내기</button>
           <button className="btn ghost" onClick={() => fileRef.current?.click()}>불러오기</button>
+          <button className="btn ghost danger" onClick={resetLocal}>로컬 초기화</button>
           <input
             ref={fileRef}
             type="file"
@@ -277,8 +306,10 @@ export default function App() {
             date={sessionDate}
             matches={state.matches}
             players={state.players}
+            resetAt={state.fearlessResets[sessionDate] ?? 0}
             onBack={() => setView('calendar')}
             onStartSet={sessionDate === todayKey ? () => { resetDraft(); setView('draft') } : undefined}
+            onResetFearless={sessionDate === todayKey ? () => resetFearless(sessionDate) : undefined}
           />
         )}
 

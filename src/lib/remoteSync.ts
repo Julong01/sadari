@@ -106,17 +106,21 @@ export function rowsToMatch(row: MatchRow, slotRows: MatchSlotRow[]): MatchRecor
   }
 }
 
-export async function pullRemoteState(): Promise<{ players: Player[]; matches: MatchRecord[] } | null> {
+export async function pullRemoteState(): Promise<
+  { players: Player[]; matches: MatchRecord[]; fearlessResets: Record<string, number> } | null
+> {
   if (!isSupabaseConfigured()) return null
   const supabase = getSupabaseClient()
-  const [playersRes, matchesRes, slotsRes] = await Promise.all([
+  const [playersRes, matchesRes, slotsRes, crewRes] = await Promise.all([
     supabase.from('player').select('*'),
     supabase.from('match').select('*'),
     supabase.from('match_slot').select('*'),
+    supabase.from('crew').select('fearless_resets').eq('id', getCrewId()).maybeSingle(),
   ])
   if (playersRes.error) throw playersRes.error
   if (matchesRes.error) throw matchesRes.error
   if (slotsRes.error) throw slotsRes.error
+  if (crewRes.error) throw crewRes.error
 
   const slotsByMatch = new Map<string, MatchSlotRow[]>()
   for (const s of (slotsRes.data ?? []) as MatchSlotRow[]) {
@@ -125,12 +129,38 @@ export async function pullRemoteState(): Promise<{ players: Player[]; matches: M
     else slotsByMatch.set(s.match_id, [s])
   }
 
+  const rawResets = (crewRes.data as { fearless_resets: Record<string, string> } | null)?.fearless_resets ?? {}
+  const fearlessResets = Object.fromEntries(
+    Object.entries(rawResets).map(([date, iso]) => [date, new Date(iso).getTime()]),
+  )
+
   return {
     players: ((playersRes.data ?? []) as PlayerRow[]).map(rowToPlayer),
     matches: ((matchesRes.data ?? []) as MatchRow[]).map((row) =>
       rowsToMatch(row, slotsByMatch.get(row.id) ?? []),
     ),
+    fearlessResets,
   }
+}
+
+/**
+ * 날짜별 피어리스 초기화 — 크루 공용 jsonb 맵이라 여기서 바꾸면 다른 사람 화면에도
+ * (새로고침 시) 반영된다. read-modify-write라 같은 순간 서로 다른 날짜를 동시에
+ * 초기화하면 드물게 덮어쓸 수 있다 — 친구끼리 캐주얼하게 쓰는 도구라 감수한다.
+ */
+export async function pushFearlessReset(date: string, ts: number): Promise<void> {
+  if (!isSupabaseConfigured()) return
+  const supabase = getSupabaseClient()
+  const { data, error: readErr } = await supabase
+    .from('crew')
+    .select('fearless_resets')
+    .eq('id', getCrewId())
+    .maybeSingle()
+  if (readErr) throw readErr
+  const current = (data as { fearless_resets: Record<string, string> } | null)?.fearless_resets ?? {}
+  const merged = { ...current, [date]: new Date(ts).toISOString() }
+  const { error } = await supabase.from('crew').update({ fearless_resets: merged }).eq('id', getCrewId())
+  if (error) throw error
 }
 
 export async function pushPlayer(p: Player): Promise<void> {

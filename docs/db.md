@@ -31,9 +31,13 @@ RLS가 "클라이언트가 쿼리에 뭘 필터로 넣었는지"가 아니라 **
 
 ```sql
 create table crew (
-  id         uuid primary key default gen_random_uuid(),  -- 이 자체가 공유 코드
-  name       text not null,
-  created_at timestamptz not null default now()
+  id              uuid primary key default gen_random_uuid(),  -- 이 자체가 공유 코드
+  name            text not null,
+  created_at      timestamptz not null default now(),
+  -- 날짜별 피어리스 초기화. { "2026-08-18": "2026-08-18T10:00:00Z", ... }
+  -- 그 날짜의 판 중 이 시각 이전 건 금지 목록에서 뺀다. 크루 공용값이라 새로고침하면
+  -- 다른 사람 화면에도 반영된다(멤버가 바뀌는 등으로 "여기서부터 새 피어리스 풀" 필요할 때).
+  fearless_resets jsonb not null default '{}'::jsonb
 );
 
 create table player (

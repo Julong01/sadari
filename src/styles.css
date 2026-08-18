@@ -269,6 +269,33 @@ table.grid th.num, table.grid td.num { text-align: right; }
 .champ-cell.on { border-color: var(--accent); background: #1a2038; }
 .champ-cell img { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; }
 .champ-cell span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 72px; }
+.champ-cell.disabled, .champ-cell:disabled {
+  opacity: .28; cursor: not-allowed; filter: grayscale(1);
+}
+.champ-cell.disabled:hover, .champ-cell:disabled:hover { background: transparent; }
+
+/* ── 챔피언 선택 화면(판 기록) ─────────── */
+.cs-layout { display: grid; grid-template-columns: 1fr minmax(260px, 1.3fr) 1fr; gap: 14px; }
+.cs-team { display: flex; flex-direction: column; gap: 8px; }
+.cs-row {
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
+  cursor: pointer; display: flex; flex-direction: column; gap: 6px;
+  background: var(--panel-2); transition: border-color .14s;
+}
+.cs-row:hover { border-color: #46536b; }
+.cs-row.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.cs-row-head { display: flex; align-items: center; gap: 8px; }
+.cs-row-champ { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.champ-thumb.placeholder {
+  width: 22px; height: 22px; border-radius: 50%; background: #232a3a; display: inline-block;
+}
+.cs-center { display: flex; flex-direction: column; gap: 8px; }
+.cs-search { width: 100%; }
+.cs-grid { max-height: 420px; }
+
+@media (max-width: 900px) {
+  .cs-layout { grid-template-columns: 1fr; }
+}
 
 /* ── 아이덴티티 ───────────────────────── */
 .identity-card { max-width: 480px; margin: 60px auto 0; }

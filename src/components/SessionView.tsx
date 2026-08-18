@@ -6,22 +6,30 @@ interface Props {
   date: string
   matches: MatchRecord[]
   players: Player[]
+  /** 이 날짜의 피어리스 초기화 시각(없으면 0) — 이 시각 이전 판은 금지 목록에서 뺀다. */
+  resetAt: number
   onBack: () => void
   /** 오늘 날짜일 때만 넘긴다 — 지난 세션은 그냥 기록이라 새 세트를 못 붙인다. */
   onStartSet?: () => void
+  /** 오늘 날짜일 때만 넘긴다. */
+  onResetFearless?: () => void
 }
 
 /**
  * 하루 = 세션. 그 안의 판들은 1판, 2판… depth로 펼쳐 본다.
  * 피어리스는 더 이상 수동으로 판을 골라 묶지 않는다 — 이 날짜에 속한 판이면 자동으로 묶인다.
+ * 목록 자체(1판, 2판…)는 초기화와 무관하게 전부 보여준다 — 초기화는 "금지 목록"에만 영향을 준다.
  */
-export default function SessionView({ date, matches, players, onBack, onStartSet }: Props) {
+export default function SessionView({ date, matches, players, resetAt, onBack, onStartSet, onResetFearless }: Props) {
   const sessionMatches = useMemo(
     () => matches.filter((m) => dateKey(m.createdAt) === date).sort((a, b) => a.createdAt - b.createdAt),
     [matches, date],
   )
   const [openId, setOpenId] = useState<string | null>(null)
-  const bannedAll = useMemo(() => usedChampionsAll(sessionMatches), [sessionMatches])
+  const bannedAll = useMemo(
+    () => usedChampionsAll(sessionMatches.filter((m) => m.createdAt > resetAt)),
+    [sessionMatches, resetAt],
+  )
 
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? '(삭제된 멤버)'
 
@@ -34,6 +42,18 @@ export default function SessionView({ date, matches, players, onBack, onStartSet
         </div>
         <div className="row-gap">
           {onStartSet && <button className="btn primary" onClick={onStartSet}>새 세트 시작</button>}
+          {onResetFearless && bannedAll.length > 0 && (
+            <button
+              className="btn ghost"
+              onClick={() => {
+                if (window.confirm('피어리스 금지 목록을 초기화할까요? 이전 판 기록은 안 지워집니다.')) {
+                  onResetFearless()
+                }
+              }}
+            >
+              피어리스 초기화
+            </button>
+          )}
           <button className="btn ghost" onClick={onBack}>‹ 달력으로</button>
         </div>
       </div>
