@@ -75,6 +75,17 @@ export function importState(file: File): Promise<AppState> {
   })
 }
 
+/**
+ * player.id/match.id는 Supabase의 uuid 컬럼과 그대로 맞아야 한다 — 짧은 랜덤
+ * 문자열을 넣으면 Postgres가 "invalid input syntax for type uuid"로 400을 낸다
+ * (실제로 겪은 버그). crypto.randomUUID는 HTTPS/localhost 등 보안 컨텍스트에서만
+ * 있어서, 혹시 없는 환경이면 폴백으로 UUID v4 형태를 손으로 만든다.
+ */
 export function uid(): string {
-  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
 }
