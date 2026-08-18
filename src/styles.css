@@ -285,6 +285,8 @@ table.grid th.num, table.grid td.num { text-align: right; }
 .cs-row:hover { border-color: #46536b; }
 .cs-row.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .cs-row-head { display: flex; align-items: center; gap: 8px; }
+.drag-hint { margin-left: auto; cursor: grab; font-size: 13px; }
+.cs-row:active { cursor: grabbing; }
 .cs-row-champ { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .champ-thumb.placeholder {
   width: 22px; height: 22px; border-radius: 50%; background: #232a3a; display: inline-block;

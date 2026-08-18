@@ -39,20 +39,30 @@ export default function App() {
 
   useEffect(() => saveState(state), [state])
 
-  // Supabase가 설정돼 있으면(.env.local) 뜰 때 한 번 원격 players/matches로 덮어쓴다.
+  // Supabase가 설정돼 있으면(.env.local) 원격 players/matches로 덮어쓴다.
   // 설정 안 돼 있으면 pullRemoteState가 null을 반환하고 그냥 로컬로 계속 간다.
-  useEffect(() => {
+  // 실시간 구독이 아니라 "요청할 때만" 당겨오는 방식이라, 다른 사람이 방금 등록/기록한
+  // 걸 보려면 이 함수를 다시 불러야 한다(헤더의 새로고침 버튼).
+  function refreshRemote(showToast = false) {
     pullRemoteState()
       .then((remote) => {
-        if (!remote) return
+        if (!remote) {
+          if (showToast) setToast('로컬 모드 — Supabase 설정 없음')
+          return
+        }
         setState((s) => ({
           ...s,
           players: remote.players,
           matches: remote.matches,
           fearlessResets: remote.fearlessResets,
         }))
+        if (showToast) setToast('새로고침 완료')
       })
       .catch(() => setToast('원격 동기화 실패 — 로컬로 계속합니다'))
+  }
+
+  useEffect(() => {
+    refreshRemote()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -141,7 +151,7 @@ export default function App() {
     setDraftMode('pick')
   }
 
-  function saveMatch(winner: MatchOutcome, champions: MatchRecord['champions']) {
+  function saveMatch(winner: MatchOutcome, finalOrder: Assignment[], champions: MatchRecord['champions']) {
     if (!confirmed) return
     const draftId = uid()
     const matchId = uid()
@@ -150,7 +160,9 @@ export default function App() {
       draftId,
       createdAt: Date.now(),
       winner,
-      lanes: confirmed.map((a) => ({
+      // finalOrder — 챔프 선택 화면에서 포지션을 드래그로 바꿨을 수 있어서, 사다리/추천
+      // 직후의 confirmed가 아니라 실제 마지막 배치를 기록한다.
+      lanes: finalOrder.map((a) => ({
         playerId: a.player.id,
         team: a.slot.team,
         lane: a.slot.lane,
@@ -166,7 +178,7 @@ export default function App() {
           id: draftId,
           createdAt: match.createdAt,
           rerolled: false,
-          assignments: confirmed.map((a) => ({
+          assignments: finalOrder.map((a) => ({
             slot: a.slot.label,
             team: a.slot.team,
             lane: a.slot.lane,
@@ -250,6 +262,7 @@ export default function App() {
         </div>
 
         <div className="row-gap">
+          <button className="btn ghost" onClick={() => refreshRemote(true)}>↻ 새로고침</button>
           <button className="btn ghost" onClick={() => exportState(state)}>내보내기</button>
           <button className="btn ghost" onClick={() => fileRef.current?.click()}>불러오기</button>
           <button className="btn ghost danger" onClick={resetLocal}>로컬 초기화</button>
