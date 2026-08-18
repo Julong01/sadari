@@ -1,0 +1,110 @@
+export const LANES = ['TOP', 'JUG', 'MID', 'ADC', 'SUP'] as const
+export type Lane = (typeof LANES)[number]
+
+export const LANE_LABEL: Record<Lane, string> = {
+  TOP: '탑',
+  JUG: '정글',
+  MID: '미드',
+  ADC: '원딜',
+  SUP: '서폿',
+}
+
+export const TIERS = [
+  'IRON',
+  'BRONZE',
+  'SILVER',
+  'GOLD',
+  'PLATINUM',
+  'EMERALD',
+  'DIAMOND',
+  'MASTER',
+  'GRANDMASTER',
+  'CHALLENGER',
+] as const
+export type Tier = (typeof TIERS)[number]
+
+export const TIER_LABEL: Record<Tier, string> = {
+  IRON: '아이언',
+  BRONZE: '브론즈',
+  SILVER: '실버',
+  GOLD: '골드',
+  PLATINUM: '플래티넘',
+  EMERALD: '에메랄드',
+  DIAMOND: '다이아',
+  MASTER: '마스터',
+  GRANDMASTER: '그랜드마스터',
+  CHALLENGER: '챌린저',
+}
+
+/** 마스터 이상은 디비전이 없다. */
+export const TIERS_WITHOUT_DIVISION: Tier[] = ['MASTER', 'GRANDMASTER', 'CHALLENGER']
+
+export type Division = 1 | 2 | 3 | 4
+
+export interface Player {
+  id: string
+  name: string
+  tier: Tier
+  division: Division
+  /** 주라인 */
+  mainLane: Lane
+  /** 부라인 (없으면 null) */
+  subLane: Lane | null
+  /** 수동 보정 점수. 티어로 안 잡히는 체감 실력을 손으로 밀어올리거나 내린다. */
+  manualScore: number
+  /** 명단에서 잠시 빼고 싶을 때. 삭제와 구분한다. */
+  active: boolean
+  memo?: string
+}
+
+/** 저장된 멤버 조합. 매번 고르는 게 제일 귀찮아서 통째로 불러온다. */
+export interface Preset {
+  id: string
+  name: string
+  playerIds: string[]
+  createdAt: number
+}
+
+/** 사다리 한 번 = 한 판. */
+export interface DraftResult {
+  id: string
+  createdAt: number
+  /** 슬롯 라벨(예: "A팀 TOP") 순서대로, 배정된 플레이어 id */
+  assignments: { slot: string; team: string | null; lane: Lane | null; playerId: string }[]
+  /** 리롤로 다시 돌린 결과면 true */
+  rerolled: boolean
+}
+
+export type MatchOutcome = 'A' | 'B' | 'NONE'
+
+/** 판 결과 기록. 스탬프·전적·포지션 분포의 원천. */
+export interface MatchRecord {
+  id: string
+  draftId: string
+  createdAt: number
+  winner: MatchOutcome
+  /** 이 판에서 각자 어떤 포지션이었는지 (분포 통계용) */
+  lanes: { playerId: string; team: string | null; lane: Lane | null }[]
+  /** 피어리스: 이 판에서 쓴 챔프 */
+  champions: { playerId: string; champion: string }[]
+}
+
+export interface AppState {
+  players: Player[]
+  presets: Preset[]
+  drafts: DraftResult[]
+  matches: MatchRecord[]
+  /** 리롤에 쓸 스탬프. 판을 기록할 때마다 쌓인다. */
+  stamps: number
+  /** 스탬프 몇 개로 리롤 1회인지 */
+  stampsPerReroll: number
+}
+
+export const EMPTY_STATE: AppState = {
+  players: [],
+  presets: [],
+  drafts: [],
+  matches: [],
+  stamps: 0,
+  stampsPerReroll: 3,
+}
