@@ -46,10 +46,10 @@ export interface Player {
   name: string
   tier: Tier
   division: Division
-  /** 주라인 */
-  mainLane: Lane
-  /** 부라인 (없으면 null) */
-  subLane: Lane | null
+  /** 가능한 포지션들. 주/부 구분 없이 "이 라인은 설 수 있다"만 본다(이진 모델). */
+  possibleLanes: Lane[]
+  /** 주챔 최대 3개. 참고용 — 스코어링엔 안 쓴다. */
+  mainChampions: string[]
   /** 수동 보정 점수. 티어로 안 잡히는 체감 실력을 손으로 밀어올리거나 내린다. */
   manualScore: number
   /** 명단에서 잠시 빼고 싶을 때. 삭제와 구분한다. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildShuffledLadder, trace, traceAll } from '../ladder'
 import { balanceOf, effectiveScore, optimizeTeams, tierScore, toTeams } from '../scoring'
 import { buildSlots } from '../slots'
-import { laneDistribution } from '../stats'
+import { champRecords, laneDistribution } from '../stats'
 import type { Lane, MatchRecord, Player, Tier } from '../../types'
 
 const mk = (
@@ -12,7 +12,16 @@ const mk = (
   mainLane: Lane,
   subLane: Lane | null = null,
   manualScore = 0,
-): Player => ({ id, name: id, tier, division, mainLane, subLane, manualScore, active: true })
+): Player => ({
+  id,
+  name: id,
+  tier,
+  division,
+  possibleLanes: subLane ? [mainLane, subLane] : [mainLane],
+  mainChampions: [],
+  manualScore,
+  active: true,
+})
 
 const LANES5: Lane[] = ['TOP', 'JUG', 'MID', 'ADC', 'SUP']
 
@@ -70,10 +79,10 @@ describe('스코어', () => {
     expect(tierScore('CHALLENGER', 4)).toBe(3200)
   })
 
-  it('라인 적합도가 배수로 적용된다', () => {
+  it('가능 포지션은 그대로, 아니면 생라인 배율로 깎인다(이진 모델)', () => {
     const p = mk('a', 'GOLD', 4, 'TOP', 'MID')
     expect(effectiveScore(p, 'TOP')).toBe(1200)
-    expect(Math.round(effectiveScore(p, 'MID'))).toBe(1080)
+    expect(effectiveScore(p, 'MID')).toBe(1200)
     expect(Math.round(effectiveScore(p, 'SUP'))).toBe(900)
   })
 
@@ -160,5 +169,30 @@ describe('포지션 분포', () => {
     expect(dist.total).toBe(12)
     expect(dist.skewLane).toBe('SUP')
     expect(dist.skewPct).toBeGreaterThan(30)
+  })
+})
+
+describe('챔프별 승률', () => {
+  const played = (winner: 'A' | 'B' | 'NONE', champion: string): MatchRecord => ({
+    id: Math.random().toString(),
+    draftId: 'd',
+    createdAt: 0,
+    winner,
+    lanes: [{ playerId: 'p1', team: 'A', lane: 'MID' }],
+    champions: [{ playerId: 'p1', champion }],
+  })
+
+  it('챔프별로 승패를 나누고 게임 수 내림차순으로 정렬한다', () => {
+    const records = champRecords('p1', [
+      played('A', '아리'), played('A', '아리'), played('B', '아리'),
+      played('A', '럭스'),
+    ])
+    expect(records[0]).toMatchObject({ champion: '아리', wins: 2, losses: 1, total: 3 })
+    expect(records[1]).toMatchObject({ champion: '럭스', wins: 1, losses: 0, total: 1 })
+  })
+
+  it('기록 안 한 판(NONE)과 챔프 미입력은 집계에서 뺀다', () => {
+    const records = champRecords('p1', [played('NONE', '아리'), played('A', '')])
+    expect(records).toHaveLength(0)
   })
 })

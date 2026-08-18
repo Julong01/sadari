@@ -1,4 +1,4 @@
-import { laneDistribution, winRecord } from '../lib/stats'
+import { champRecords, laneDistribution, winRecord } from '../lib/stats'
 import { LANES, LANE_LABEL, type MatchRecord, type Player } from '../types'
 
 interface Props {
@@ -33,12 +33,15 @@ export default function StatsPanel({ players, matches }: Props) {
             <th className="num">판</th>
             <th className="num">승률</th>
             <th>쏠림</th>
+            <th>주력 챔프</th>
           </tr>
         </thead>
         <tbody>
           {played.map((p) => {
             const dist = laneDistribution(p.id, matches)
             const rec = winRecord(p.id, matches)
+            const champs = champRecords(p.id, matches)
+            const top = champs[0]
             const max = Math.max(1, ...LANES.map((l) => dist.counts[l]))
             return (
               <tr key={p.id}>
@@ -65,6 +68,16 @@ export default function StatsPanel({ players, matches }: Props) {
                     </span>
                   ) : (
                     <span className="muted">{dist.total < LANES.length * 2 ? '표본 부족' : '고름'}</span>
+                  )}
+                </td>
+                <td>
+                  {top ? (
+                    <span>
+                      {top.champion}
+                      <em className="muted"> {top.rate.toFixed(0)}% ({top.wins}승{top.losses}패)</em>
+                    </span>
+                  ) : (
+                    <span className="muted">-</span>
                   )}
                 </td>
               </tr>

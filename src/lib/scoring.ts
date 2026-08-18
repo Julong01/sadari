@@ -27,28 +27,24 @@ export function tierScore(tier: Tier, division: number): number {
 /**
  * 라인 적합도 배수.
  *
- * 주라인이면 그대로, 부라인이면 약간, 생라인이면 크게 깎는다.
+ * 가능한 포지션이면 그대로, 아니면 크게 깎는다(이진 모델 — 주/부 단계 구분 없음).
  * 곱으로 두는 이유: 고티어일수록 생라인 페널티의 절대값도 커야 실제 체감과 맞는다.
  * (챌린저가 생라인 가는 것과 아이언이 생라인 가는 손해는 크기가 다르다)
  */
 export const LANE_FIT = {
-  main: 1.0,
-  sub: 0.9,
+  possible: 1.0,
   off: 0.75,
 } as const
 
 export type LaneFitKind = keyof typeof LANE_FIT
 
 export function laneFitKind(player: Player, lane: Lane | null): LaneFitKind {
-  if (!lane) return 'main'
-  if (player.mainLane === lane) return 'main'
-  if (player.subLane === lane) return 'sub'
-  return 'off'
+  if (!lane) return 'possible'
+  return player.possibleLanes.includes(lane) ? 'possible' : 'off'
 }
 
 export const LANE_FIT_LABEL: Record<LaneFitKind, string> = {
-  main: '주라인',
-  sub: '부라인',
+  possible: '가능 포지션',
   off: '생라인',
 }
 

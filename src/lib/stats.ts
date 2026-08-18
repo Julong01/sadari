@@ -58,6 +58,43 @@ export function winRecord(playerId: string, matches: MatchRecord[]): WinRecord {
   return { wins, losses, total, rate: total ? (wins / total) * 100 : 0 }
 }
 
+export interface ChampRecord {
+  champion: string
+  wins: number
+  losses: number
+  total: number
+  rate: number
+}
+
+/**
+ * 챔프별 승률. 챔프 선택 화면의 참고 정보용이라 표본 임계값을 두지 않는다
+ * — "3판이라 못 믿는다"는 판단은 보는 사람 몫으로 남긴다.
+ * 게임 수 내림차순, 동률이면 승률 내림차순으로 정렬한다(가장 많이 쓴 챔프가 위로).
+ */
+export function champRecords(playerId: string, matches: MatchRecord[]): ChampRecord[] {
+  const acc = new Map<string, { wins: number; losses: number }>()
+  for (const m of matches) {
+    if (m.winner === 'NONE') continue
+    const laneRow = m.lanes.find((l) => l.playerId === playerId)
+    if (!laneRow || !laneRow.team) continue
+    const champ = m.champions.find((c) => c.playerId === playerId)?.champion.trim()
+    if (!champ) continue
+    const rec = acc.get(champ) ?? { wins: 0, losses: 0 }
+    if (laneRow.team === m.winner) rec.wins += 1
+    else rec.losses += 1
+    acc.set(champ, rec)
+  }
+  return [...acc.entries()]
+    .map(([champion, { wins, losses }]) => ({
+      champion,
+      wins,
+      losses,
+      total: wins + losses,
+      rate: (wins / (wins + losses)) * 100,
+    }))
+    .sort((a, b) => b.total - a.total || b.rate - a.rate)
+}
+
 /** 피어리스: 이 플레이어가 이미 쓴 챔프 목록(중복 제거). */
 export function usedChampions(playerId: string, matches: MatchRecord[]): string[] {
   const set = new Set<string>()
