@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ChampionPicker from '../../../components/ChampionPicker'
-import { BANPICK_SLOT_SEQUENCE, type Side } from '../banpickSlots'
+import { LANE_LABEL, type Lane } from '../../../types'
+import { BANPICK_SLOT_SEQUENCE, SIDE_SLOT_COUNT, type Side } from '../banpickSlots'
 import { cropFrame } from '../capture'
 import {
   fromPixelRect,
@@ -16,9 +17,14 @@ import { useCaptureFrame } from '../useCaptureFrame'
 
 const CALIBRATION_KIND = 'banpick'
 
+export interface SidePlayer {
+  id: string
+  name: string
+  lane: Lane | null
+}
+
 export interface BanPickApplyItem {
-  side: Side
-  lane: (typeof BANPICK_SLOT_SEQUENCE)[number]['lane']
+  playerId: string
   championName: string
   confidence: number
 }
@@ -27,6 +33,9 @@ interface Props {
   /** 화면 표시용 — "왼쪽/오른쪽이 어느 팀인지"는 여기선 모르고 RecordMatch가 안다. */
   leftLabel: string
   rightLabel: string
+  /** 각 5명 — 캡쳐 화면의 몇 번째 칸이 누구인지는 몰라서, 사람이 직접 골라 매칭한다. */
+  leftPlayers: SidePlayer[]
+  rightPlayers: SidePlayer[]
   onApply: (items: BanPickApplyItem[]) => void
   onClose: () => void
 }
@@ -34,12 +43,21 @@ interface Props {
 const SIDE_LABEL: Record<Side, string> = { left: '왼쪽', right: '오른쪽' }
 
 /**
- * 밴픽 완료 화면(로딩 화면 등, 좌우 각각 TOP~SUP 고정 정렬)을 캡쳐해서 10개 챔프를
- * 인식한다. 처음 쓰는 해상도면 슬롯 위치를 순서대로 지정하게 안내하고(캘리브레이션),
- * 그다음부턴 같은 해상도에서 재사용한다. 인식 결과는 항상 사람이 확인/수정할 수 있게
- * 슬롯마다 챔프 선택기를 같이 보여준다 — 신뢰도가 낮아도 저장을 막지 않는다.
+ * 밴픽 완료 화면(로딩 화면 등)을 캡쳐해서 10칸의 챔프를 인식한다. 처음엔 "좌우
+ * 각각 TOP~SUP 고정 순서"라고 가정했었는데, 그건 역할 큐가 있는 랭크/일반 얘기고
+ * 커스텀 내전 로비는 픽 순서·초대 순서대로 나열돼서 라인 순서가 보장되지 않는다.
+ * 그래서 슬롯은 "몇 번째 칸"이라는 위치 정보만 갖고, 챔프는 아이콘 매칭으로
+ * 자동 인식하되 "이 챔프가 누구 건지"는 매번 사람이 드롭다운으로 직접 골라야
+ * 한다 — 대신 한쪽에 5명뿐이라 그 선택 자체는 몇 번 클릭이면 끝난다.
  */
-export default function CaptureBanPickPanel({ leftLabel, rightLabel, onApply, onClose }: Props) {
+export default function CaptureBanPickPanel({
+  leftLabel,
+  rightLabel,
+  leftPlayers,
+  rightPlayers,
+  onApply,
+  onClose,
+}: Props) {
   const capture = useCaptureFrame()
   const { frame } = capture
   const frameWrapRef = useRef<HTMLDivElement>(null)
@@ -53,6 +71,10 @@ export default function CaptureBanPickPanel({ leftLabel, rightLabel, onApply, on
   const [matching, setMatching] = useState(false)
   const [matchError, setMatchError] = useState<string | null>(null)
   const [overrides, setOverrides] = useState<Record<string, string>>({})
+  /** 슬롯 id -> 이 챔프를 고른 실제 플레이어 id. 자동 추측 없이 항상 사람이 고른다. */
+  const [assignedPlayer, setAssignedPlayer] = useState<Record<string, string>>({})
+
+  const playersOf = (side: Side) => (side === 'left' ? leftPlayers : rightPlayers)
 
   // 새 프레임을 캡쳐할 때마다: 이 해상도로 저장된 캘리브레이션이 있으면 불러오고,
   // 빠진 슬롯이 있으면 거기서부터 이어서 지정하게 한다.
@@ -62,6 +84,7 @@ export default function CaptureBanPickPanel({ leftLabel, rightLabel, onApply, on
       setCursor(0)
       setMatches(null)
       setOverrides({})
+      setAssignedPlayer({})
       return
     }
     const saved = loadCalibration(CALIBRATION_KIND, resolutionKeyOf(frame.width, frame.height))
@@ -70,6 +93,7 @@ export default function CaptureBanPickPanel({ leftLabel, rightLabel, onApply, on
     setCursor(BANPICK_SLOT_SEQUENCE.findIndex((s) => !initial[s.id]))
     setMatches(null)
     setOverrides({})
+    setAssignedPlayer({})
     setMatchError(null)
   }, [frame])
 
@@ -138,14 +162,26 @@ export default function CaptureBanPickPanel({ leftLabel, rightLabel, onApply, on
     return { name: m?.championName ?? '', confidence: m?.confidence ?? 0 }
   }
 
+  /** 같은 사이드 안에서 이미 다른 칸에 배정된 선수는 후보에서 뺀다 — 한 사람이 두 칸에 겹치지 않게. */
+  function availablePlayers(side: Side, slotId: string): SidePlayer[] {
+    const usedElsewhere = new Set(
+      Object.entries(assignedPlayer)
+        .filter(([id, pid]) => id !== slotId && pid && id.startsWith(`${side}-`))
+        .map(([, pid]) => pid),
+    )
+    return playersOf(side).filter((p) => !usedElsewhere.has(p.id))
+  }
+
   const lowConfidenceCount =
     matches?.filter((m) => overrides[m.slotId] === undefined && m.confidence < MATCH_CONFIDENCE_THRESHOLD).length ?? 0
+  const assignedCount = Object.values(assignedPlayer).filter(Boolean).length
 
   function handleApply() {
     const items: BanPickApplyItem[] = BANPICK_SLOT_SEQUENCE.map((s) => {
+      const playerId = assignedPlayer[s.id]
       const { name, confidence } = championOf(s.id)
-      return { side: s.side, lane: s.lane, championName: name, confidence }
-    }).filter((i) => i.championName)
+      return playerId && name ? { playerId, championName: name, confidence } : null
+    }).filter((i): i is BanPickApplyItem => i !== null)
     onApply(items)
     onClose()
   }
@@ -183,9 +219,9 @@ export default function CaptureBanPickPanel({ leftLabel, rightLabel, onApply, on
         {frame && calibrating && target && (
           <>
             <p className="note">
-              처음 보는 해상도({frame.width}×{frame.height})라 슬롯 위치를 한 번만 지정할게요. 지금:{' '}
-              <strong>{SIDE_LABEL[target.side]} · {target.lane}</strong> 챔프 아이콘 위를 드래그해서 표시해주세요.
-              ({BANPICK_SLOT_SEQUENCE.length - Math.max(cursor, 0)}개 남음)
+              처음 보는 해상도({frame.width}×{frame.height})라 칸 위치를 한 번만 지정할게요. 지금:{' '}
+              <strong>{SIDE_LABEL[target.side]} 화면 {target.index + 1}번째 칸</strong>의 챔프 아이콘 위를
+              드래그해서 표시해주세요. ({BANPICK_SLOT_SEQUENCE.length - Math.max(cursor, 0)}개 남음)
             </p>
             <div
               className="vision-frame-wrap"
@@ -208,7 +244,7 @@ export default function CaptureBanPickPanel({ leftLabel, rightLabel, onApply, on
                       height: `${(px.h / frame.height) * 100}%`,
                     }}
                   >
-                    <span>{SIDE_LABEL[s.side]} {s.lane}</span>
+                    <span>{SIDE_LABEL[s.side]} {s.index + 1}</span>
                     <button type="button" className="btn tiny ghost" onClick={() => redoSlot(s.id)}>×</button>
                   </div>
                 )
@@ -246,10 +282,16 @@ export default function CaptureBanPickPanel({ leftLabel, rightLabel, onApply, on
               </button>
               {matches && (
                 <span className="muted">
-                  {lowConfidenceCount > 0 ? `${lowConfidenceCount}개 확인 필요 — 아래에서 직접 골라주세요` : '전부 확실하게 인식됨'}
+                  {assignedCount}/10명 배정
+                  {lowConfidenceCount > 0 && ` · ${lowConfidenceCount}개 챔프 확인 필요`}
                 </span>
               )}
             </div>
+
+            <p className="note">
+              화면 순서가 라인 순서와 같다는 보장이 없어서(커스텀 로비는 픽 순서대로 나열됨), 칸마다
+              어떤 챔프인지는 자동 인식하되 그게 누구인지는 아래 드롭다운에서 직접 골라주세요.
+            </p>
 
             {matchError && <p className="note">{matchError}</p>}
 
@@ -260,21 +302,38 @@ export default function CaptureBanPickPanel({ leftLabel, rightLabel, onApply, on
                     <h3 className="stage-title" style={{ fontSize: 13 }}>
                       {side === 'left' ? leftLabel : rightLabel} ({SIDE_LABEL[side]})
                     </h3>
-                    {BANPICK_SLOT_SEQUENCE.filter((s) => s.side === side).map((s) => {
+                    {Array.from({ length: SIDE_SLOT_COUNT }, (_, index) => {
+                      const s = BANPICK_SLOT_SEQUENCE.find((x) => x.side === side && x.index === index)!
                       const region = regions[s.id]
                       const { name, confidence } = championOf(s.id)
                       const low = overrides[s.id] === undefined && confidence < MATCH_CONFIDENCE_THRESHOLD
                       const thumb = region ? cropFrame(frame, toPixelRect(frame.width, frame.height, region)) : null
+                      const candidates = availablePlayers(side, s.id)
                       return (
                         <div key={s.id} className="vision-result-row">
-                          {thumb && <img className="vision-thumb-sm" src={thumb.toDataURL()} alt={s.lane} />}
-                          <span className="slot-name">{s.lane}</span>
+                          {thumb && <img className="vision-thumb-sm" src={thumb.toDataURL()} alt={`칸 ${index + 1}`} />}
+                          <span className="slot-name">{index + 1}번째</span>
                           <ChampionPicker
                             value={name}
                             onChange={(v) => setOverrides((prev) => ({ ...prev, [s.id]: v }))}
                             placeholder="미정"
                           />
                           {low && <span className="badge warn">확인</span>}
+                          <select
+                            className="vision-player-select"
+                            value={assignedPlayer[s.id] ?? ''}
+                            onChange={(e) =>
+                              setAssignedPlayer((prev) => ({ ...prev, [s.id]: e.target.value }))
+                            }
+                          >
+                            <option value="">→ 누구?</option>
+                            {candidates.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.lane ? `${LANE_LABEL[p.lane]} · ` : ''}
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       )
                     })}

@@ -142,28 +142,24 @@ export default function RecordMatch({ assignments, onSave, banned = [], onBack }
   }
 
   /**
-   * 밴픽 캡쳐 패널은 "왼쪽/오른쪽에 어떤 챔프가 있었는지"만 알고 어느 팀인지는 모른다
-   * (그건 이 컴포넌트만 안다) — 여기서 왼쪽=A팀/오른쪽=B팀으로 매핑해 슬롯의 라인으로
-   * 해당 플레이어를 찾는다. 한 번에 10명을 채워야 해서 기존 assign()은 못 쓴다 —
-   * assign은 클릭 한 번마다 호출되는 걸 전제로 그때그때의 champs를 읽는데, 루프 안에서
-   * 연달아 부르면 매번 같은(갱신 전) champs를 보고 있어서 마지막 한 명만 남고 나머지는
-   * 덮어써 사라진다. 그래서 여기선 functional update로 한 번에 병합한다.
+   * 밴픽 캡쳐 패널은 화면 인식된 챔프를 이미 "이건 누구 것"까지 사람이 직접 골라서
+   * playerId로 넘겨준다(캡쳐 화면의 칸 순서가 라인 순서라는 보장이 없어서 — 커스텀
+   * 로비는 픽 순서대로 나열된다). 그래서 여기선 그대로 병합만 하면 된다. 한 번에
+   * 10명을 채워야 해서 기존 assign()은 못 쓴다 — assign은 클릭 한 번마다 호출되는
+   * 걸 전제로 그때그때의 champs를 읽는데, 루프 안에서 연달아 부르면 매번 같은(갱신
+   * 전) champs를 보고 있어서 마지막 한 명만 남고 나머지는 덮어써 사라진다. 그래서
+   * 여기선 functional update로 한 번에 병합한다.
    */
   function applyBanPick(items: BanPickApplyItem[]) {
-    if (!twoTeams) return
-    const [teamA, teamB] = twoTeams
     setChamps((prev) => {
       const next = { ...prev }
       const usedLower = new Set(Object.values(next).filter(Boolean).map((c) => c.toLowerCase()))
       for (const item of items) {
-        const team = item.side === 'left' ? teamA : teamB
-        const player = order.find((a) => a.slot.team === team && a.slot.lane === item.lane)
-        if (!player) continue
         const lower = item.championName.toLowerCase()
         // 오늘 이미 쓴 챔프(피어리스)거나 이번 인식 안에서 중복 매치된 챔프는 건너뛴다 —
         // 건너뛴 슬롯은 빈 채로 남아 그리드에서 바로 눈에 띄니 수동으로 고르면 된다.
         if (bannedLower.has(lower) || usedLower.has(lower)) continue
-        next[player.player.id] = item.championName
+        next[item.playerId] = item.championName
         usedLower.add(lower)
       }
       return next
@@ -243,6 +239,11 @@ export default function RecordMatch({ assignments, onSave, banned = [], onBack }
 
   const [teamA, teamB] = twoTeams
   const rowsFor = (team: string) => order.filter((a) => a.slot.team === team)
+
+  // 밴픽 캡쳐 패널에 "왼쪽/오른쪽 화면에 누가 있는지" 후보 목록으로 넘긴다 — 화면
+  // 순서와 라인 순서가 같다는 보장이 없어서, 실제 매칭은 패널 안에서 사람이 고른다.
+  const toSidePlayers = (team: string) =>
+    rowsFor(team).map((a) => ({ id: a.player.id, name: a.player.name, lane: a.slot.lane }))
 
   // 10명 전부 챔프가 채워졌을 때만 "밴픽 완료"로 보고 예측 리캡 카드를 보여준다.
   const allPicked = order.every((a) => (champs[a.player.id] ?? '').trim() !== '')
@@ -334,6 +335,8 @@ export default function RecordMatch({ assignments, onSave, banned = [], onBack }
           <CaptureBanPickPanel
             leftLabel={`${teamA}팀`}
             rightLabel={`${teamB}팀`}
+            leftPlayers={toSidePlayers(teamA)}
+            rightPlayers={toSidePlayers(teamB)}
             onApply={applyBanPick}
             onClose={() => setShowCapture(false)}
           />
