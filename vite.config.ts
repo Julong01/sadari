@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -14,5 +14,9 @@ export default defineConfig({
     rollupOptions: {
       input: resolve(here, 'index.html'),
     },
+  },
+  test: {
+    // 기본(node) 환경엔 localStorage가 없다 — jsdom 없이 최소 폴리필만 심는다.
+    setupFiles: ['./src/test/setup.ts'],
   },
 })

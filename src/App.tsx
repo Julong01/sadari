@@ -9,6 +9,7 @@ import ParticipantPicker from './components/ParticipantPicker'
 import RecordMatch from './components/RecordMatch'
 import SessionView from './components/SessionView'
 import TeamResult, { type Assignment } from './components/TeamResult'
+import CapturePreview from './features/vision/components/CapturePreview'
 import { shuffle } from './lib/ladder'
 import { clearMyId, loadMyId, saveMyId } from './lib/identity'
 import { pullRemoteState, pushFearlessReset, pushMatch, pushPlayer, removeRemotePlayer } from './lib/remoteSync'
@@ -19,7 +20,7 @@ import { dateKey, playerById, usedChampionsAll } from './lib/stats'
 import { EMPTY_STATE, LANES, type AppState, type MatchOutcome, type MatchRecord, type Player } from './types'
 import './styles.css'
 
-type View = 'dashboard' | 'calendar' | 'session' | 'draft' | 'members'
+type View = 'dashboard' | 'calendar' | 'session' | 'draft' | 'members' | 'vision'
 /** 새 세트 화면 안에서의 단계 — 참가자를 다 뽑기 전엔 방법을 고를 수 없다. */
 type DraftMode = 'pick' | 'ladder' | 'manual'
 
@@ -291,6 +292,7 @@ export default function App() {
           ['dashboard', '대시보드'],
           ['calendar', '달력'],
           ['members', `멤버 ${state.players.length}`],
+          ['vision', '캡쳐(베타)'],
         ] as [View, string][]).map(([id, label]) => (
           <button key={id} className={`tab ${view === id ? 'on' : ''}`} onClick={() => setView(id)}>
             {label}
@@ -377,7 +379,12 @@ export default function App() {
             )}
 
             {confirmed && (
-              <RecordMatch assignments={confirmed} onSave={saveMatch} banned={bannedToday} />
+              <RecordMatch
+                assignments={confirmed}
+                onSave={saveMatch}
+                banned={bannedToday}
+                onBack={() => setConfirmed(null)}
+              />
             )}
           </>
         )}
@@ -392,6 +399,8 @@ export default function App() {
             onChangeSelected={setSelectedIds}
           />
         )}
+
+        {view === 'vision' && <CapturePreview />}
       </main>
 
       {toast && <div className="toast">{toast}</div>}

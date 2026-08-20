@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { loadChampions, type ChampionInfo } from '../lib/champions'
+import CaptureBanPickPanel, { type BanPickApplyItem } from '../features/vision/components/CaptureBanPickPanel'
 import ChampionPicker from './ChampionPicker'
+import PredictionScreen from './PredictionScreen'
 import type { Assignment } from './TeamResult'
 import type { MatchOutcome } from '../types'
 
@@ -21,6 +23,8 @@ interface Props {
   onSave: (winner: MatchOutcome, finalOrder: Assignment[], champions: RecordedChamp[]) => void
   /** 오늘 세션에서 이미 쓴 챔프 — 그리드에서 아예 못 고르게 막는다(피어리스). */
   banned?: string[]
+  /** 팀 결과(TeamResult) 화면으로 돌아간다 — 배정 자체를 다시 손보고 싶을 때. */
+  onBack: () => void
 }
 
 interface Kda {
@@ -46,7 +50,7 @@ function parseKda(kda: Kda) {
 const CHAMPION_DRAG = 'application/x-champion'
 const PLAYER_DRAG = 'application/x-player-id'
 
-export default function RecordMatch({ assignments, onSave, banned = [] }: Props) {
+export default function RecordMatch({ assignments, onSave, banned = [], onBack }: Props) {
   const [winner, setWinner] = useState<MatchOutcome>('NONE')
   const [champs, setChamps] = useState<Record<string, string>>({})
   const [kdas, setKdas] = useState<Record<string, Kda>>({})
@@ -56,6 +60,7 @@ export default function RecordMatch({ assignments, onSave, banned = [] }: Props)
   // 슬롯(팀·라인)은 그대로 두고 누가 거기 있는지만 바꾼다 — 챔프/KDA는 playerId로 매달려
   // 있어서 스왑해도 안 꼬인다. 사다리/밸런스추천/수동배정 후 여기서도 마지막으로 조정 가능.
   const [order, setOrder] = useState<Assignment[]>(assignments)
+  const [showCapture, setShowCapture] = useState(false)
 
   function swapPlayers(idA: string, idB: string) {
     if (idA === idB) return
@@ -136,6 +141,43 @@ export default function RecordMatch({ assignments, onSave, banned = [] }: Props)
     setKdas((prev) => ({ ...prev, [playerId]: { ...(prev[playerId] ?? EMPTY_KDA), ...patch } }))
   }
 
+  /**
+   * 밴픽 캡쳐 패널은 "왼쪽/오른쪽에 어떤 챔프가 있었는지"만 알고 어느 팀인지는 모른다
+   * (그건 이 컴포넌트만 안다) — 여기서 왼쪽=A팀/오른쪽=B팀으로 매핑해 슬롯의 라인으로
+   * 해당 플레이어를 찾는다. 한 번에 10명을 채워야 해서 기존 assign()은 못 쓴다 —
+   * assign은 클릭 한 번마다 호출되는 걸 전제로 그때그때의 champs를 읽는데, 루프 안에서
+   * 연달아 부르면 매번 같은(갱신 전) champs를 보고 있어서 마지막 한 명만 남고 나머지는
+   * 덮어써 사라진다. 그래서 여기선 functional update로 한 번에 병합한다.
+   */
+  function applyBanPick(items: BanPickApplyItem[]) {
+    if (!twoTeams) return
+    const [teamA, teamB] = twoTeams
+    setChamps((prev) => {
+      const next = { ...prev }
+      const usedLower = new Set(Object.values(next).filter(Boolean).map((c) => c.toLowerCase()))
+      for (const item of items) {
+        const team = item.side === 'left' ? teamA : teamB
+        const player = order.find((a) => a.slot.team === team && a.slot.lane === item.lane)
+        if (!player) continue
+        const lower = item.championName.toLowerCase()
+        // 오늘 이미 쓴 챔프(피어리스)거나 이번 인식 안에서 중복 매치된 챔프는 건너뛴다 —
+        // 건너뛴 슬롯은 빈 채로 남아 그리드에서 바로 눈에 띄니 수동으로 고르면 된다.
+        if (bannedLower.has(lower) || usedLower.has(lower)) continue
+        next[player.player.id] = item.championName
+        usedLower.add(lower)
+      }
+      return next
+    })
+    setShowCapture(false)
+  }
+
+  /** 뒤로 가면 이 화면의 챔프/KDA 입력이 전부 날아간다 — 뭔가 이미 골랐으면 한 번 확인한다. */
+  function handleBack() {
+    const anyPicked = Object.values(champs).some(Boolean) || Object.values(kdas).some((k) => k.k || k.d || k.a)
+    if (anyPicked && !window.confirm('팀 구성으로 돌아가면 지금까지 고른 챔프·KDA가 초기화됩니다. 계속할까요?')) return
+    onBack()
+  }
+
   const winnerPicker = twoTeams && (
     <div className="winner-pick">
       <span className="muted">승리 팀</span>
@@ -161,7 +203,10 @@ export default function RecordMatch({ assignments, onSave, banned = [] }: Props)
       <div className="card">
         <div className="stage-head">
           <h2>판 기록</h2>
-          <button className="btn primary" onClick={save}>기록하고 스탬프 받기</button>
+          <div className="row-gap">
+            <button className="btn ghost" onClick={handleBack}>‹ 팀 구성으로</button>
+            <button className="btn primary" onClick={save}>기록하고 스탬프 받기</button>
+          </div>
         </div>
         <ul className="champ-list">
           {order.map((a) => {
@@ -198,6 +243,21 @@ export default function RecordMatch({ assignments, onSave, banned = [] }: Props)
 
   const [teamA, teamB] = twoTeams
   const rowsFor = (team: string) => order.filter((a) => a.slot.team === team)
+
+  // 10명 전부 챔프가 채워졌을 때만 "밴픽 완료"로 보고 예측 리캡 카드를 보여준다.
+  const allPicked = order.every((a) => (champs[a.player.id] ?? '').trim() !== '')
+  const lanes = [...new Set(order.map((a) => a.slot.lane))]
+  const predictionPairs = lanes.map((lane) => {
+    const aAssign = order.find((a) => a.slot.team === teamA && a.slot.lane === lane)!
+    const bAssign = order.find((a) => a.slot.team === teamB && a.slot.lane === lane)!
+    return {
+      lane,
+      a: aAssign.player,
+      b: bAssign.player,
+      aChampion: champs[aAssign.player.id] ?? '',
+      bChampion: champs[bAssign.player.id] ?? '',
+    }
+  })
 
   const Row = ({ a }: { a: Assignment }) => {
     const champName = champs[a.player.id] ?? ''
@@ -259,54 +319,71 @@ export default function RecordMatch({ assignments, onSave, banned = [] }: Props)
   }
 
   return (
-    <div className="card">
-      <div className="stage-head">
-        <h2>챔피언 선택</h2>
-        <button className="btn primary" onClick={save}>기록하고 스탬프 받기</button>
-      </div>
-
-      {winnerPicker}
-
-      <div className="cs-layout">
-        <div className="cs-team">
-          {rowsFor(teamA).map((a) => <Row key={a.player.id} a={a} />)}
-        </div>
-
-        <div className="cs-center">
-          <input
-            className="cs-search"
-            placeholder="챔프 검색"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <div className="champ-grid cs-grid">
-            {filtered.map((c) => {
-              const disabled = isDisabled(c.name)
-              return (
-                <button
-                  type="button"
-                  key={c.id}
-                  className={`champ-cell ${disabled ? 'disabled' : ''}`}
-                  disabled={disabled}
-                  draggable={!disabled}
-                  onDragStart={(e) => e.dataTransfer.setData(CHAMPION_DRAG, c.name)}
-                  onClick={() => activeId && assign(activeId, c.name)}
-                >
-                  <img src={c.imageUrl} alt="" loading="lazy" />
-                  <span>{c.name}</span>
-                </button>
-              )
-            })}
-            {champions.length === 0 && (
-              <p className="empty">챔프 목록을 못 불러왔습니다 — 유저 이름 옆 칸에 직접 입력하세요.</p>
-            )}
+    <>
+      <div className="card">
+        <div className="stage-head">
+          <h2>챔피언 선택</h2>
+          <div className="row-gap">
+            <button className="btn ghost" onClick={handleBack}>‹ 팀 구성으로</button>
+            <button className="btn ghost" onClick={() => setShowCapture(true)}>밴픽 캡쳐로 자동인식</button>
+            <button className="btn primary" onClick={save}>기록하고 스탬프 받기</button>
           </div>
         </div>
 
-        <div className="cs-team">
-          {rowsFor(teamB).map((a) => <Row key={a.player.id} a={a} />)}
+        {showCapture && (
+          <CaptureBanPickPanel
+            leftLabel={`${teamA}팀`}
+            rightLabel={`${teamB}팀`}
+            onApply={applyBanPick}
+            onClose={() => setShowCapture(false)}
+          />
+        )}
+
+        {winnerPicker}
+
+        <div className="cs-layout">
+          <div className="cs-team">
+            {rowsFor(teamA).map((a) => <Row key={a.player.id} a={a} />)}
+          </div>
+
+          <div className="cs-center">
+            <input
+              className="cs-search"
+              placeholder="챔프 검색"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <div className="champ-grid cs-grid">
+              {filtered.map((c) => {
+                const disabled = isDisabled(c.name)
+                return (
+                  <button
+                    type="button"
+                    key={c.id}
+                    className={`champ-cell ${disabled ? 'disabled' : ''}`}
+                    disabled={disabled}
+                    draggable={!disabled}
+                    onDragStart={(e) => e.dataTransfer.setData(CHAMPION_DRAG, c.name)}
+                    onClick={() => activeId && assign(activeId, c.name)}
+                  >
+                    <img src={c.imageUrl} alt="" loading="lazy" />
+                    <span>{c.name}</span>
+                  </button>
+                )
+              })}
+              {champions.length === 0 && (
+                <p className="empty">챔프 목록을 못 불러왔습니다 — 유저 이름 옆 칸에 직접 입력하세요.</p>
+              )}
+            </div>
+          </div>
+
+          <div className="cs-team">
+            {rowsFor(teamB).map((a) => <Row key={a.player.id} a={a} />)}
+          </div>
         </div>
       </div>
-    </div>
+
+      {allPicked && <PredictionScreen teamLabels={[teamA, teamB]} pairs={predictionPairs} />}
+    </>
   )
 }
