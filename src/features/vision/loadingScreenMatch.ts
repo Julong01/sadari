@@ -1,0 +1,68 @@
+/**
+ * 로딩 화면 캡쳐 — 밴픽 완료 화면과 달리 아이콘 dHash 매칭을 안 쓴다. 로딩 화면의
+ * 초상화는 챔피언 아이콘(Data Dragon 정사각 이미지)이 아니라 스킨별 일러스트(스플래시
+ * 아트 크롭)라서 아이콘 사전과 픽셀 단위로 안 닮았다 — dHash를 돌려봐도 신뢰도가
+ * 항상 낮게 나올 뿐이다. 대신 이 화면엔 챔피언명(스킨명)과 소환사명이 텍스트로 같이
+ * 박혀 있어서, OCR(`ocr.ts`) + 텍스트 매칭(`textMatch.ts`)만으로 챔피언과 "이 칸이
+ * 누구인지"를 한 번에 얻는다 — 밴픽 캡쳐(`championMatch.ts`)처럼 매번 드롭다운으로
+ * 사람이 고를 필요가 없어진다(신뢰도가 낮을 때만 확인을 요구한다).
+ */
+import { cropFrame } from './capture'
+import { toPixelRect, type RegionRect } from './calibration'
+import { recognizeText } from './ocr'
+import { bestNameMatchInLines, matchChampionNameInLines, type NameMatch } from './textMatch'
+
+export interface LoadingScreenSlotMatch {
+  slotId: string
+  championName: string | null
+  championConfidence: number
+  /** 텍스트로 읽은 소환사명 원문 — 매칭 실패해도 사람이 참고할 수 있게 남긴다. */
+  summonerNameRaw: string
+  player: NameMatch | null
+}
+
+/** 이 밑이면 자동 배정을 믿지 말고 사람이 드롭다운에서 확인해야 한다. 텍스트 OCR이라 밴픽
+ * 아이콘 매칭(0.8)보다 여유를 좀 더 준다 — 오탈자 한두 글자는 흔하다. */
+export const NAME_MATCH_CONFIDENCE_THRESHOLD = 0.7
+
+export async function matchLoadingScreenSlot(
+  frame: HTMLCanvasElement,
+  slotId: string,
+  region: RegionRect,
+  champions: { id: string; name: string }[],
+  players: { id: string; name: string }[],
+): Promise<LoadingScreenSlotMatch> {
+  const crop = cropFrame(frame, toPixelRect(frame.width, frame.height, region))
+  const text = await recognizeText(crop)
+
+  // 실측(실제 로딩화면 캡쳐)에서 드러난 문제 — 박스 안에 룬·숙련도 아이콘이 챔프명/
+  // 소환사명 사이에 끼어 있으면 그 줄들도 OCR 잡음으로 같이 섞여 나와서 "몇 번째
+  // 줄인지"로 가정하면 잘못된 줄을 집는다. 그래서 줄 위치를 안 가정하고, 전체 줄 중
+  // 각각 제일 잘 맞는 줄을 따로 찾는다(matchChampionNameInLines/bestNameMatchInLines).
+  const championMatch = matchChampionNameInLines(text, champions)
+  const player = bestNameMatchInLines(text, players)
+
+  return {
+    slotId,
+    championName: championMatch?.championName ?? null,
+    championConfidence: championMatch?.confidence ?? 0,
+    summonerNameRaw: text,
+    player,
+  }
+}
+
+export async function matchLoadingScreenSlots(
+  frame: HTMLCanvasElement,
+  regions: Record<string, RegionRect>,
+  champions: { id: string; name: string }[],
+  players: { id: string; name: string }[],
+): Promise<LoadingScreenSlotMatch[]> {
+  // 텍스트 OCR은 아이콘 dHash보다 훨씬 무거워서(WASM 인식 1회당 수백ms) 10칸을 동시에
+  // 돌리면 워커 하나를 두고 경쟁만 하고 실제로는 순서대로 처리된다 — 그냥 순차 처리로
+  // 코드를 단순하게 둔다. 10칸이라 순차로도 몇 초 안에 끝난다.
+  const results: LoadingScreenSlotMatch[] = []
+  for (const [slotId, region] of Object.entries(regions)) {
+    results.push(await matchLoadingScreenSlot(frame, slotId, region, champions, players))
+  }
+  return results
+}

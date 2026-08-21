@@ -44,6 +44,8 @@ create table player (
   id               uuid primary key default gen_random_uuid(),
   crew_id          uuid not null references crew(id) on delete cascade,
   name             text not null,
+  -- 'crew'(고정 멤버) | 'guest'(내전 상대). 기존 행엔 없던 컬럼이라 기본값으로 채운다.
+  origin           text not null default 'crew' check (origin in ('crew','guest')),
   tier             text not null,
   division         smallint,              -- 마스터 이상은 null
   possible_lanes   text[] not null,        -- 가능한 포지션들. 주/부 구분 없음(이진 모델)
@@ -82,6 +84,23 @@ create index on match (crew_id, played_at desc);
 **5v5 아닌 판은 안 올라간다** — `match_slot`의 team/lane이 not null이라, 인원수가 애매하거나
 번호 모드로 돌린 캐주얼 판은 `lib/remoteSync.ts`의 `matchToRows()`가 슬롯 10개(2팀×5라인)가
 안 채워지면 그냥 `null`을 반환해 로컬에만 남긴다. 억지로 채워 넣지 않는다.
+
+## 게스트 — 불특정 상대와의 내전
+
+크루 고정 10명이 아니라 그날 뜬 미등록 상대와 내전할 때는 `player.origin = 'guest'`로
+남긴다. 사다리·팀 밸런스·`match`/`match_slot` 저장 — 전부 `Player`라는 같은 단위로
+돌아가서, 이 필드가 없어도 코드가 다 그대로 동작한다(스코프는 딱 명단 화면 필터용).
+
+- **이름을 안 물어본다.** `ParticipantPicker`의 "게스트 추가" 버튼이 "게스트1",
+  "게스트2"... 순번으로 즉석 등록한다. 실명이 필요 없는 이유는 챔프를 밴픽
+  화면인식(`CaptureBanPickPanel`)으로 슬롯째 매칭해서 고르기 때문 — 사람이 매칭할 때
+  보는 라벨은 라인(TOP/JUG/...)이라 "게스트N"만으로 구분에 충분하다.
+- **개인 식별·전적 추적 대상이 아니다.** 같은 크루 내 다음 내전에서도 "게스트1"
+  이름을 그대로 재사용한다(실제 인물이 매번 다를 수 있어도 상관없음) — 그래서
+  `unique(crew_id, name)` 제약과도 안 부딫힌다.
+- **명단 화면(`MemberPool`)은 기본적으로 게스트를 숨긴다.** 크루의 "멤버 N명"이
+  내전 상대로 부풀지 않게. 토글로 켜면 보이고, 필요하면 거기서 티어/라인도 고칠 수
+  있다(게스트도 결국 `Player` row라 같은 폼을 그대로 씀).
 
 ## RLS
 

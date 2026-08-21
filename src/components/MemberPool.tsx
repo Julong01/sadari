@@ -15,6 +15,7 @@ interface Props {
 
 const BLANK: Omit<Player, 'id'> = {
   name: '',
+  origin: 'crew',
   tier: 'GOLD',
   division: 4,
   possibleLanes: ['MID'],
@@ -29,6 +30,11 @@ export default function MemberPool({
   const [draft, setDraft] = useState<Omit<Player, 'id'>>(BLANK)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [presetName, setPresetName] = useState('')
+  // 내전 때마다 게스트가 쌓여도 크루 명단이 그걸로 안 뒤덮이게 기본은 숨긴다.
+  const [showGuests, setShowGuests] = useState(false)
+
+  const guests = players.filter((p) => p.origin === 'guest')
+  const visiblePlayers = showGuests ? players : players.filter((p) => p.origin !== 'guest')
 
   function submit() {
     if (!draft.name.trim()) return
@@ -73,7 +79,14 @@ export default function MemberPool({
     <div className="card">
       <div className="stage-head">
         <h2>멤버</h2>
-        <span className="muted">{selectedIds.length}명 선택 / 전체 {players.length}명</span>
+        <div className="row-gap">
+          {guests.length > 0 && (
+            <button className="btn tiny ghost" onClick={() => setShowGuests((v) => !v)}>
+              {showGuests ? '게스트 숨기기' : `게스트 ${guests.length}명 보기`}
+            </button>
+          )}
+          <span className="muted">{selectedIds.length}명 선택 / 전체 {visiblePlayers.length}명</span>
+        </div>
       </div>
 
       <div className="preset-bar">
@@ -140,17 +153,18 @@ export default function MemberPool({
         </div>
       </div>
 
-      {players.length === 0 ? (
+      {visiblePlayers.length === 0 ? (
         <p className="empty">멤버를 추가해주세요.</p>
       ) : (
         <ul className="member-list">
-          {players.map((p) => {
+          {visiblePlayers.map((p) => {
             const on = selectedIds.includes(p.id)
             return (
               <li key={p.id} className={`member ${on ? 'on' : ''} ${p.active ? '' : 'off'}`}>
                 <label className="pick">
                   <input type="checkbox" checked={on} onChange={() => toggle(p.id)} />
                   <span className="name">{p.name}</span>
+                  {p.origin === 'guest' && <span className="badge">게스트</span>}
                 </label>
                 <span className="tier">{formatTier(p)}</span>
                 <span className="lanes">{p.possibleLanes.map((l) => LANE_LABEL[l]).join(' · ')}</span>

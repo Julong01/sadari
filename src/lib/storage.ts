@@ -9,15 +9,18 @@ const KEY = 'ladder-draft:v1'
  */
 function migratePlayer(p: unknown): Player {
   const raw = p as Record<string, unknown>
+  // origin은 나중에 추가된 필드라 옛 저장본엔 없다 — 없으면 크루 고정 멤버로 취급.
+  const origin = raw.origin === 'guest' ? 'guest' : 'crew'
   if (Array.isArray(raw.possibleLanes)) {
-    return { mainChampions: [], ...raw } as unknown as Player
+    return { mainChampions: [], ...raw, origin } as unknown as Player
   }
   const legacyMain = raw.mainLane as Player['possibleLanes'][number] | undefined
   const legacySub = raw.subLane as Player['possibleLanes'][number] | null | undefined
   return {
-    ...(raw as Omit<Player, 'possibleLanes' | 'mainChampions'>),
+    ...(raw as Omit<Player, 'possibleLanes' | 'mainChampions' | 'origin'>),
     possibleLanes: [legacyMain, legacySub].filter((l): l is Player['possibleLanes'][number] => !!l),
     mainChampions: (raw.mainChampions as string[]) ?? [],
+    origin,
   }
 }
 

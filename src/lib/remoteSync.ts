@@ -13,6 +13,7 @@ interface PlayerRow {
   id: string
   crew_id: string
   name: string
+  origin: string
   tier: string
   division: number | null
   possible_lanes: string[]
@@ -42,6 +43,7 @@ export function playerToRow(p: Player, crewId: string): PlayerRow {
     id: p.id,
     crew_id: crewId,
     name: p.name,
+    origin: p.origin,
     tier: p.tier,
     division: p.division,
     possible_lanes: p.possibleLanes,
@@ -55,6 +57,8 @@ export function rowToPlayer(row: PlayerRow): Player {
   return {
     id: row.id,
     name: row.name,
+    // 컬럼 추가 전 행이 남아있을 수 있어 없으면 크루 고정 멤버로 취급.
+    origin: row.origin === 'guest' ? 'guest' : 'crew',
     tier: row.tier as Player['tier'],
     division: (row.division ?? 4) as Player['division'],
     possibleLanes: (row.possible_lanes ?? []).filter((l): l is Lane => (LANES as readonly string[]).includes(l)),

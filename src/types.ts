@@ -44,6 +44,12 @@ export type Division = 1 | 2 | 3 | 4
 export interface Player {
   id: string
   name: string
+  /**
+   * 크루 고정 멤버('crew')인지, 그날 뜬 내전 상대('guest')인지. 사다리·밸런스·기록
+   * 파이프라인은 이 값을 안 보고 그대로 돈다 — 명단 화면(MemberPool)에서 기본
+   * 숨김 필터로만 쓰인다. 없던 필드라 로드 시 'crew'로 기본값 채운다(storage.ts).
+   */
+  origin: 'crew' | 'guest'
   tier: Tier
   division: Division
   /** 가능한 포지션들. 주/부 구분 없이 "이 라인은 설 수 있다"만 본다(이진 모델). */
