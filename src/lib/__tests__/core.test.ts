@@ -15,6 +15,7 @@ const mk = (
 ): Player => ({
   id,
   name: id,
+  origin: 'crew',
   tier,
   division,
   possibleLanes: subLane ? [mainLane, subLane] : [mainLane],

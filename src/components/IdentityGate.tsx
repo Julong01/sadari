@@ -10,6 +10,7 @@ interface Props {
 }
 
 const BLANK: Omit<Player, 'id' | 'name' | 'active'> = {
+  origin: 'crew',
   tier: 'GOLD',
   division: 4,
   possibleLanes: ['MID'],

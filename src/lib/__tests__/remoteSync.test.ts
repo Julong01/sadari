@@ -7,6 +7,7 @@ const CREW = 'crew-1'
 const player: Player = {
   id: 'p1',
   name: '김주영',
+  origin: 'crew',
   tier: 'DIAMOND',
   division: 2,
   possibleLanes: ['MID', 'TOP'],
@@ -34,7 +35,20 @@ describe('remoteSync — player 매핑', () => {
     const row = playerToRow(player, CREW)
     expect(row.crew_id).toBe(CREW)
     expect(row.possible_lanes).toEqual(['MID', 'TOP'])
+    expect(row.origin).toBe('crew')
     expect(rowToPlayer(row)).toEqual(player)
+  })
+
+  it('origin 컬럼이 없던 옛 행은 크루 고정 멤버로 취급한다', () => {
+    const row = playerToRow(player, CREW)
+    const legacyRow = { ...row, origin: undefined as unknown as string }
+    expect(rowToPlayer(legacyRow)).toEqual(player)
+  })
+
+  it('게스트로 저장하면 게스트로 되돌아온다', () => {
+    const guest: Player = { ...player, id: 'p2', origin: 'guest' }
+    const row = playerToRow(guest, CREW)
+    expect(rowToPlayer(row)).toEqual(guest)
   })
 })
 

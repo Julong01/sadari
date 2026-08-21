@@ -145,6 +145,40 @@ export default function App() {
     setConfirmed(null)
   }
 
+  /**
+   * 미등록 상대 내전용 — 이름 입력 없이 "게스트1", "게스트2"... 순번으로 즉석 등록한다.
+   * 순번은 지금 세트에 이미 뽑힌 게스트 수 기준(세션마다 1부터 다시 셈). 같은 이름의
+   * row가 이미 있으면(직전 내전 잔재) 새로 안 만들고 그걸 재사용한다 — 게스트는 개인
+   * 식별·전적 추적 대상이 아니라서 실제 인물이 매번 달라도 문제 없다.
+   */
+  function addGuest() {
+    const pickedGuestCount = selectedIds.filter(
+      (id) => state.players.find((p) => p.id === id)?.origin === 'guest',
+    ).length
+    const name = `게스트${pickedGuestCount + 1}`
+    const existing = state.players.find((p) => p.origin === 'guest' && p.name === name)
+    if (existing) {
+      if (!existing.active) {
+        handleChangePlayers(state.players.map((p) => (p.id === existing.id ? { ...p, active: true } : p)))
+      }
+      setSelectedIds((ids) => [...ids, existing.id])
+      return
+    }
+    const guest: Player = {
+      id: uid(),
+      name,
+      origin: 'guest',
+      tier: 'GOLD',
+      division: 4,
+      possibleLanes: [...LANES],
+      mainChampions: [],
+      manualScore: 0,
+      active: true,
+    }
+    handleChangePlayers([...state.players, guest])
+    setSelectedIds((ids) => [...ids, guest.id])
+  }
+
   function resetDraft() {
     setSelectedIds([])
     setAssignments(null)
@@ -348,6 +382,7 @@ export default function App() {
                   players={state.players.filter((p) => p.active)}
                   pickedIds={selectedIds}
                   onChange={setSelectedIds}
+                  onAddGuest={addGuest}
                 />
                 {selectedIds.length === PARTY_SIZE ? (
                   <div className="card slim row-gap">

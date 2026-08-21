@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { loadChampions, type ChampionInfo } from '../lib/champions'
 import CaptureBanPickPanel, { type BanPickApplyItem } from '../features/vision/components/CaptureBanPickPanel'
+import CaptureLoadingScreenPanel from '../features/vision/components/CaptureLoadingScreenPanel'
 import ChampionPicker from './ChampionPicker'
 import PredictionScreen from './PredictionScreen'
 import type { Assignment } from './TeamResult'
@@ -61,6 +62,7 @@ export default function RecordMatch({ assignments, onSave, banned = [], onBack }
   // 있어서 스왑해도 안 꼬인다. 사다리/밸런스추천/수동배정 후 여기서도 마지막으로 조정 가능.
   const [order, setOrder] = useState<Assignment[]>(assignments)
   const [showCapture, setShowCapture] = useState(false)
+  const [showLoadingCapture, setShowLoadingCapture] = useState(false)
 
   function swapPlayers(idA: string, idB: string) {
     if (idA === idB) return
@@ -327,6 +329,7 @@ export default function RecordMatch({ assignments, onSave, banned = [], onBack }
           <div className="row-gap">
             <button className="btn ghost" onClick={handleBack}>‹ 팀 구성으로</button>
             <button className="btn ghost" onClick={() => setShowCapture(true)}>밴픽 캡쳐로 자동인식</button>
+            <button className="btn ghost" onClick={() => setShowLoadingCapture(true)}>로딩화면 캡쳐로 자동인식(베타)</button>
             <button className="btn primary" onClick={save}>기록하고 스탬프 받기</button>
           </div>
         </div>
@@ -339,6 +342,17 @@ export default function RecordMatch({ assignments, onSave, banned = [], onBack }
             rightPlayers={toSidePlayers(teamB)}
             onApply={applyBanPick}
             onClose={() => setShowCapture(false)}
+          />
+        )}
+
+        {showLoadingCapture && (
+          <CaptureLoadingScreenPanel
+            leftLabel={`${teamA}팀`}
+            rightLabel={`${teamB}팀`}
+            leftPlayers={toSidePlayers(teamA)}
+            rightPlayers={toSidePlayers(teamB)}
+            onApply={applyBanPick}
+            onClose={() => setShowLoadingCapture(false)}
           />
         )}
 
