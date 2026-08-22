@@ -9,6 +9,8 @@ import {
   type RegionRect,
 } from '../calibration'
 import { matchChampionsInRegions, matchPlayerNamesInRegions, type ChampionMatch } from '../championMatch'
+import { clearChampionIconHashCache, loadChampionIconHashes } from '../iconHashCache'
+import { loadChampions } from '../../../lib/champions'
 import { MIN_DRAG_SIZE, pointerToFramePixel, pointsToPixelRect, type Point } from '../regionDrag'
 import type { NameMatch } from '../textMatch'
 import { useCaptureFrame } from '../useCaptureFrame'
@@ -44,6 +46,31 @@ export default function CapturePreview() {
   const [playerResults, setPlayerResults] = useState<Record<string, NameMatch | null> | null>(null)
   const [testing, setTesting] = useState(false)
   const [testError, setTestError] = useState<string | null>(null)
+
+  // 실사용 리포트 — 캡쳐만 하면 항상 엉뚱한 챔프가 그럴듯한 신뢰도로 나오는 문제가
+  // 있었다. 원인 후보 중 하나가 "아이콘 사전이 애초에 불완전하게 캐싱됨"이라
+  // 여기서 사전 크기를 바로 눈으로 확인할 수 있게 한다(iconHashCache.ts 참고).
+  const [dictSize, setDictSize] = useState<{ loaded: number; total: number } | null>(null)
+  const [rebuildingDict, setRebuildingDict] = useState(false)
+
+  async function checkDict() {
+    const [champions, hashes] = await Promise.all([loadChampions(), loadChampionIconHashes()])
+    setDictSize({ loaded: hashes.length, total: champions.length })
+  }
+
+  useEffect(() => {
+    checkDict()
+  }, [])
+
+  async function rebuildDict() {
+    setRebuildingDict(true)
+    clearChampionIconHashCache()
+    try {
+      await checkDict()
+    } finally {
+      setRebuildingDict(false)
+    }
+  }
 
   async function runRecognitionTest() {
     if (!frame || Object.keys(regions).length === 0) return
@@ -130,6 +157,16 @@ export default function CapturePreview() {
       <p className="muted" style={{ fontSize: 11 }} title="Vercel 배포가 최신 커밋인지 확인용">
         빌드: {__BUILD_COMMIT__} · {__BUILD_TIME__}
       </p>
+
+      <div className="row-gap">
+        <span className={`muted ${dictSize && dictSize.loaded < dictSize.total * 0.9 ? 'badge danger' : ''}`}>
+          챔프 아이콘 사전: {dictSize ? `${dictSize.loaded}/${dictSize.total}개` : '확인 중…'}
+          {dictSize && dictSize.loaded < dictSize.total * 0.9 && ' — 불완전함, 아래에서 다시 만들어보세요'}
+        </span>
+        <button className="btn tiny ghost" onClick={rebuildDict} disabled={rebuildingDict}>
+          {rebuildingDict ? '다시 만드는 중…' : '사전 다시 만들기'}
+        </button>
+      </div>
 
       {!capture.supported && <p className="empty">이 브라우저는 화면 공유(getDisplayMedia)를 지원하지 않습니다.</p>}
 
