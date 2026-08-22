@@ -7,6 +7,8 @@ import { cropFrame } from './capture'
 import { toPixelRect, type Calibration, type RegionRect } from './calibration'
 import { computeImageHash, hammingDistance, hashToConfidence, HASH_BITS } from './imageHash'
 import { loadChampionIconHashes } from './iconHashCache'
+import { recognizeText } from './ocr'
+import { bestNameMatchInLines, type NameMatch } from './textMatch'
 
 export interface ChampionMatch {
   slotId: string
@@ -39,6 +41,27 @@ export async function matchChampionsInRegions(
       confidence: best ? hashToConfidence(best.dist, HASH_BITS) : 0,
     }
   })
+}
+
+/**
+ * 밴픽 캡쳐는 아이콘 매칭이 메인이지만(위), 사용자가 지정한 크롭 안에 소환사명
+ * 텍스트도 같이 잡혀 있으면(사용자 제안 — "있는 멤버는 인식해서 바인드 못 해줘?")
+ * 그걸 OCR로 읽어서 등록된 멤버와 매칭한다 — 로딩화면 캡쳐(loadingScreenMatch.ts)와
+ * 같은 원리다. 크롭에 이름 텍스트가 없거나 안 읽히면 그냥 null이 나올 뿐이라 —
+ * 기존처럼 사람이 드롭다운으로 고르는 경로는 그대로 살아있다(하위호환).
+ */
+export async function matchPlayerNamesInRegions(
+  frame: HTMLCanvasElement,
+  regions: Record<string, RegionRect>,
+  players: { id: string; name: string }[],
+): Promise<Record<string, NameMatch | null>> {
+  const result: Record<string, NameMatch | null> = {}
+  for (const [slotId, region] of Object.entries(regions)) {
+    const crop = cropFrame(frame, toPixelRect(frame.width, frame.height, region))
+    const text = await recognizeText(crop)
+    result[slotId] = bestNameMatchInLines(text, players)
+  }
+  return result
 }
 
 /** 슬롯 중 몇 %가 "확실히 맞다" 싶은 정도인지 — 캘리브레이션을 그대로 재사용해도 될지 판단하는 점수. */

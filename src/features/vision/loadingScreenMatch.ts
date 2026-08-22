@@ -10,7 +10,16 @@
 import { cropFrame } from './capture'
 import { toPixelRect, type Calibration, type RegionRect } from './calibration'
 import { recognizeText } from './ocr'
-import { bestNameMatchInLines, matchChampionNameInLines, type NameMatch } from './textMatch'
+import {
+  bestNameMatchInLines,
+  matchChampionNameInLines,
+  NAME_MATCH_CONFIDENCE_THRESHOLD,
+  type NameMatch,
+} from './textMatch'
+
+// 밴픽 캡쳐(championMatch.ts)도 같은 기준으로 소환사명 자동매칭을 쓰게 돼서 textMatch.ts로
+// 옮겼다 — 이 파일에서 기존처럼 계속 import해서 쓸 수 있게 재수출해둔다.
+export { NAME_MATCH_CONFIDENCE_THRESHOLD }
 
 export interface LoadingScreenSlotMatch {
   slotId: string
@@ -20,10 +29,6 @@ export interface LoadingScreenSlotMatch {
   summonerNameRaw: string
   player: NameMatch | null
 }
-
-/** 이 밑이면 자동 배정을 믿지 말고 사람이 드롭다운에서 확인해야 한다. 텍스트 OCR이라 밴픽
- * 아이콘 매칭(0.8)보다 여유를 좀 더 준다 — 오탈자 한두 글자는 흔하다. */
-export const NAME_MATCH_CONFIDENCE_THRESHOLD = 0.7
 
 export async function matchLoadingScreenSlot(
   frame: HTMLCanvasElement,
