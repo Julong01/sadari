@@ -427,6 +427,16 @@ table.grid th.num, table.grid td.num { text-align: right; }
 .vision-thumb img { max-width: 96px; max-height: 96px; display: block; border-radius: 4px; }
 .vision-thumb figcaption { font-size: 11px; color: var(--muted); margin-top: 4px; }
 
+.frame-history { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.frame-history-strip { display: flex; gap: 8px; flex-wrap: wrap; }
+.frame-history-thumb {
+  margin: 0; padding: 4px; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; cursor: pointer; text-align: center; display: flex; flex-direction: column; gap: 4px;
+}
+.frame-history-thumb:hover { border-color: var(--accent); }
+.frame-history-thumb img { width: 96px; height: 54px; object-fit: cover; display: block; border-radius: 4px; }
+.frame-history-thumb span { font-size: 10px; color: var(--muted); }
+
 .vision-results { display: flex; gap: 20px; flex-wrap: wrap; overflow-y: auto; }
 .vision-result-col { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
 .vision-result-row {
