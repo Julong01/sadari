@@ -325,7 +325,9 @@ export default function App() {
         {([
           ['dashboard', '대시보드'],
           ['calendar', '달력'],
-          ['members', `멤버 ${state.players.length}`],
+          // 게스트는 MemberPool에서 기본 숨김이라, 탭 숫자도 크루 고정 멤버만 센다 —
+          // 안 그러면 게스트 추가할 때마다 숫자만 몰래 올라가서 숨김 필터랑 안 맞는다.
+          ['members', `멤버 ${state.players.filter((p) => p.origin === 'crew').length}`],
           ['vision', '캡쳐(베타)'],
         ] as [View, string][]).map(([id, label]) => (
           <button key={id} className={`tab ${view === id ? 'on' : ''}`} onClick={() => setView(id)}>
