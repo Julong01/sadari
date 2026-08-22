@@ -15,7 +15,9 @@ import {
 import { NAME_MATCH_CONFIDENCE_THRESHOLD, matchLoadingScreenSlots, type LoadingScreenSlotMatch } from '../loadingScreenMatch'
 import { MIN_DRAG_SIZE, pointerToFramePixel, pointsToPixelRect, type Point } from '../regionDrag'
 import { useCaptureFrame } from '../useCaptureFrame'
+import { useFrameHistory } from '../useFrameHistory'
 import type { BanPickApplyItem } from './CaptureBanPickPanel'
+import FrameHistoryStrip from './FrameHistoryStrip'
 
 // 슬롯 위치 규칙(화면의 몇 번째 칸)은 밴픽 캡쳐와 똑같이 "왼쪽/오른쪽 5칸"이라 그대로
 // 재사용한다 — banpickSlots.ts는 이름과 달리 화면 종류를 모르는 순수 위치 정보다.
@@ -54,6 +56,7 @@ export default function CaptureLoadingScreenPanel({
 }: Props) {
   const capture = useCaptureFrame()
   const { frame } = capture
+  const history = useFrameHistory(capture.session)
   const frameWrapRef = useRef<HTMLDivElement>(null)
 
   const [regions, setRegions] = useState<Record<string, RegionRect>>({})
@@ -222,6 +225,10 @@ export default function CaptureLoadingScreenPanel({
 
         {!capture.supported && <p className="empty">이 브라우저는 화면 공유를 지원하지 않습니다.</p>}
 
+        {!capture.session && (
+          <p className="note">공유 대상은 "전체 화면"을 고르는 걸 추천합니다 — "창"은 배율 때문에 해상도가 매번 다르게 잡힐 수 있습니다.</p>
+        )}
+
         <div className="row-gap">
           {!capture.session ? (
             <button className="btn primary" onClick={capture.start} disabled={!capture.supported}>
@@ -238,6 +245,10 @@ export default function CaptureLoadingScreenPanel({
         </div>
 
         {capture.error && <p className="note">{capture.error}</p>}
+
+        {capture.session && (
+          <FrameHistoryStrip history={history} onSelect={(canvas) => capture.selectFrame(canvas)} />
+        )}
 
         {frame && (
           // 캘리브레이션이 자꾸 다시 뜨면 "해상도가 진짜 매번 똑같은지"부터 의심해야 한다 —

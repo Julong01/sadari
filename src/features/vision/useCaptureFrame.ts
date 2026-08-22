@@ -16,6 +16,8 @@ export interface UseCaptureFrame {
   start: () => Promise<void>
   stop: () => void
   grab: () => void
+  /** 지금 이 순간이 아니라 이전에 뽑아둔(예: 최근 프레임 히스토리) 캔버스를 그대로 쓸 때. */
+  selectFrame: (canvas: HTMLCanvasElement) => void
 }
 
 /**
@@ -62,5 +64,5 @@ export function useCaptureFrame(): UseCaptureFrame {
     setFrame(canvas)
   }
 
-  return { session, frame, error, supported: isCaptureSupported(), start, stop, grab }
+  return { session, frame, error, supported: isCaptureSupported(), start, stop, grab, selectFrame: setFrame }
 }
