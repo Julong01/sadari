@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ChampionPicker from '../../../components/ChampionPicker'
 import { loadChampions } from '../../../lib/champions'
 import { LANE_LABEL, type Lane } from '../../../types'
@@ -21,6 +21,7 @@ import {
   type LoadingScreenSlotMatch,
 } from '../loadingScreenMatch'
 import { MIN_DRAG_SIZE, pointerToFramePixel, pointsToPixelRect, type Point } from '../regionDrag'
+import { useAutoRecognize } from '../useAutoRecognize'
 import { useCaptureFrame } from '../useCaptureFrame'
 import { useFrameHistory } from '../useFrameHistory'
 import type { BanPickApplyItem } from './CaptureBanPickPanel'
@@ -81,6 +82,8 @@ export default function CaptureLoadingScreenPanel({
   /** 정확히 같은 해상도가 없어서 다른 저장분을 시험해보는 중 — OCR이라 몇 초 걸릴 수 있다. */
   const [probingCalibration, setProbingCalibration] = useState(false)
   const [autoAdoptedNote, setAutoAdoptedNote] = useState<string | null>(null)
+  /** 화면이 안정돼서 자동 인식이 지금 막 돌아가는 중인지. */
+  const [autoRecognizing, setAutoRecognizing] = useState(false)
 
   const playersOf = (side: Side) => (side === 'left' ? leftPlayers : rightPlayers)
 
@@ -243,6 +246,38 @@ export default function CaptureLoadingScreenPanel({
       setMatching(false)
     }
   }
+
+  /**
+   * "롤 클라를 캡쳐만 하지 말고 상시 녹화하면서 인식될 때까지 하면 안 되나"(사용자
+   * 제안) — 캘리브레이션이 끝나면(!calibrating) 화면이 안정될 때마다 자동으로
+   * 불린다(useAutoRecognize.ts). 수동 버튼의 진행률 표시(슬롯별 순차 처리)는
+   * 생략하고 한 번에 처리한다 — 자동 인식은 백그라운드에서 조용히 도는 게 목적이라
+   * 진행률까지 안 보여줘도 된다.
+   */
+  const handleStableFrame = useCallback(
+    async (stableFrame: HTMLCanvasElement) => {
+      setAutoRecognizing(true)
+      try {
+        const results = await matchLoadingScreenSlots(stableFrame, regions, championNames, [
+          ...leftPlayers,
+          ...rightPlayers,
+        ])
+        setMatches(results)
+        const auto: Record<string, string> = {}
+        for (const m of results) {
+          if (m.player && m.player.confidence >= NAME_MATCH_CONFIDENCE_THRESHOLD) auto[m.slotId] = m.player.id
+        }
+        setAssignedPlayer(auto)
+        setMatchError(null)
+      } catch {
+        // 자동 인식 실패는 조용히 넘어간다 — 다음 안정 프레임에서 다시 시도된다.
+      } finally {
+        setAutoRecognizing(false)
+      }
+    },
+    [regions, championNames, leftPlayers, rightPlayers],
+  )
+  useAutoRecognize(capture.session, !calibrating && !!frame, handleStableFrame)
 
   function championOf(slotId: string): { name: string; confidence: number } {
     if (championOverrides[slotId] !== undefined) return { name: championOverrides[slotId], confidence: 1 }
@@ -422,6 +457,12 @@ export default function CaptureLoadingScreenPanel({
                 </span>
               )}
             </div>
+
+            <p className="muted" style={{ fontSize: 12 }}>
+              {autoRecognizing
+                ? '🔴 화면이 멈춘 걸 감지해서 자동으로 다시 확인하는 중… (OCR이라 몇 초 걸릴 수 있어요)'
+                : '자동 인식 켜짐 — 화면이 바뀌었다가 멈추면 알아서 다시 확인합니다. 지금 바로 보고 싶으면 위 버튼을 누르세요.'}
+            </p>
 
             {matchError && <p className="note">{matchError}</p>}
 
