@@ -419,6 +419,16 @@ table.grid th.num, table.grid td.num { text-align: right; }
 }
 .vision-region .btn.tiny { margin: 1px; padding: 0 5px; line-height: 1.6; }
 .vision-region.dragging { border-style: dashed; border-color: var(--accent); background: rgba(124, 140, 255, .12); }
+.calibration-magnifier {
+  position: absolute; border-radius: 8px; border: 2px solid var(--accent);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .5); pointer-events: none; z-index: 5;
+  background-repeat: no-repeat;
+}
+.calibration-magnifier-crosshair {
+  position: absolute; top: 50%; left: 50%; width: 16px; height: 16px;
+  transform: translate(-50%, -50%); border: 2px solid var(--danger); border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .6);
+}
 .vision-thumbs { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 .vision-thumb {
   margin: 0; padding: 6px; background: var(--panel-2); border-radius: 8px;
