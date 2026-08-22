@@ -78,8 +78,14 @@ export default function CaptureLoadingScreenPanel({
     loadChampions().then((list) => setChampionNames(list.map((c) => ({ id: c.id, name: c.name }))))
   }, [])
 
+  // 같은 해상도로 "다시 캡쳐"했을 뿐인데 저장 전(진행 중)이던 캘리브레이션 박스가
+  // 초기화되던 버그가 있었다(실제로 겪음) — "해상도가 진짜 바뀌었을 때"만 되감고,
+  // 같은 해상도로 또 캡쳐한 거면 지금 그리고 있던 박스를 그대로 둔다.
+  const lastResolutionKeyRef = useRef<string | null>(null)
+
   useEffect(() => {
     if (!frame) {
+      lastResolutionKeyRef.current = null
       setRegions({})
       setCursor(0)
       setMatches(null)
@@ -87,7 +93,16 @@ export default function CaptureLoadingScreenPanel({
       setAssignedPlayer({})
       return
     }
-    const saved = loadCalibration(CALIBRATION_KIND, resolutionKeyOf(frame.width, frame.height))
+    const key = resolutionKeyOf(frame.width, frame.height)
+    if (key === lastResolutionKeyRef.current) {
+      // 같은 해상도로 재캡쳐 — 진행 중이던 캘리브레이션은 그대로 두고, 새 프레임이니
+      // 인식 결과만 다시 하게 한다.
+      setMatches(null)
+      setMatchError(null)
+      return
+    }
+    lastResolutionKeyRef.current = key
+    const saved = loadCalibration(CALIBRATION_KIND, key)
     const initial = saved?.regions ?? {}
     setRegions(initial)
     setCursor(BANPICK_SLOT_SEQUENCE.findIndex((s) => !initial[s.id]))
