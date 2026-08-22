@@ -6,13 +6,19 @@ import { cropFrame } from '../capture'
 import {
   clearCalibration,
   fromPixelRect,
+  listCalibrations,
   loadCalibration,
   resolutionKeyOf,
   saveCalibration,
   toPixelRect,
   type RegionRect,
 } from '../calibration'
-import { matchChampionsInRegions, MATCH_CONFIDENCE_THRESHOLD, type ChampionMatch } from '../championMatch'
+import {
+  findBestCalibration,
+  matchChampionsInRegions,
+  MATCH_CONFIDENCE_THRESHOLD,
+  type ChampionMatch,
+} from '../championMatch'
 import { MIN_DRAG_SIZE, pointerToFramePixel, pointsToPixelRect, type Point } from '../regionDrag'
 import { useCaptureFrame } from '../useCaptureFrame'
 import { useFrameHistory } from '../useFrameHistory'
@@ -77,6 +83,9 @@ export default function CaptureBanPickPanel({
   const [overrides, setOverrides] = useState<Record<string, string>>({})
   /** 슬롯 id -> 이 챔프를 고른 실제 플레이어 id. 자동 추측 없이 항상 사람이 고른다. */
   const [assignedPlayer, setAssignedPlayer] = useState<Record<string, string>>({})
+  /** 정확히 같은 해상도가 없어서 다른 저장분을 시험해보는 중 — 이 확인 자체가 몇백ms 걸린다. */
+  const [probingCalibration, setProbingCalibration] = useState(false)
+  const [autoAdoptedNote, setAutoAdoptedNote] = useState<string | null>(null)
 
   const playersOf = (side: Side) => (side === 'left' ? leftPlayers : rightPlayers)
 
@@ -108,14 +117,48 @@ export default function CaptureBanPickPanel({
       return
     }
     lastResolutionKeyRef.current = key
-    const saved = loadCalibration(CALIBRATION_KIND, key)
-    const initial = saved?.regions ?? {}
-    setRegions(initial)
-    setCursor(BANPICK_SLOT_SEQUENCE.findIndex((s) => !initial[s.id]))
     setMatches(null)
     setOverrides({})
     setAssignedPlayer({})
     setMatchError(null)
+    setAutoAdoptedNote(null)
+
+    const saved = loadCalibration(CALIBRATION_KIND, key)
+    if (saved) {
+      setRegions(saved.regions)
+      setCursor(BANPICK_SLOT_SEQUENCE.findIndex((s) => !saved.regions[s.id]))
+      return
+    }
+
+    // 정확히 같은 해상도가 없다 — 처음부터 다시 그리게 하기 전에, 저장해둔 다른
+    // 해상도용 캘리브레이션 중 이 프레임에서도 잘 맞는 게 있는지 실제로 인식을
+    // 돌려서 확인해본다(사용자가 제안한 방식) — 상대좌표라 레이아웃 비율이
+    // 비슷하면 해상도가 달라도 맞아떨어질 수 있다.
+    setRegions({})
+    setCursor(0)
+    const candidates = listCalibrations(CALIBRATION_KIND)
+    if (candidates.length === 0) return
+
+    let cancelled = false
+    setProbingCalibration(true)
+    findBestCalibration(frame, candidates)
+      .then((best) => {
+        if (cancelled) return
+        if (best) {
+          setRegions(best.calibration.regions)
+          setCursor(-1)
+          saveCalibration(CALIBRATION_KIND, key, best.calibration.regions) // 다음번엔 바로 정확히 맞게
+          setAutoAdoptedNote(
+            `저장된 캘리브레이션(${best.calibration.resolutionKey})이 이 화면에도 잘 맞아서(${Math.round(best.score * 100)}%) 그대로 썼어요 — 이상하면 아래 "처음부터 다시"로 새로 그릴 수 있어요.`,
+          )
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setProbingCalibration(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [frame])
 
   const calibrating = cursor >= 0
@@ -266,11 +309,17 @@ export default function CaptureBanPickPanel({
           // 크기가 달라져서 저장된 캘리브레이션을 못 찾는다. 여기 숫자로 바로 눈에 띄게 한다.
           <p className="muted" style={{ fontSize: 12 }}>
             캡쳐 해상도 {frame.width}×{frame.height}
-            {calibrating ? ' · 처음 보는 해상도라 새로 지정합니다' : ' · 저장된 캘리브레이션을 불러왔습니다'}
+            {probingCalibration
+              ? ' · 처음 보는 해상도라 저장된 다른 캘리브레이션이 맞는지 확인 중…'
+              : calibrating
+                ? ' · 처음 보는 해상도라 새로 지정합니다'
+                : ' · 저장된 캘리브레이션을 불러왔습니다'}
           </p>
         )}
 
-        {frame && calibrating && target && (
+        {autoAdoptedNote && <p className="note">{autoAdoptedNote}</p>}
+
+        {frame && calibrating && !probingCalibration && target && (
           <>
             <p className="note">
               처음 보는 해상도({frame.width}×{frame.height})라 칸 위치를 한 번만 지정할게요. 지금:{' '}

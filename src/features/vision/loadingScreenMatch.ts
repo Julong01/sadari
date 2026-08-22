@@ -8,7 +8,7 @@
  * 사람이 고를 필요가 없어진다(신뢰도가 낮을 때만 확인을 요구한다).
  */
 import { cropFrame } from './capture'
-import { toPixelRect, type RegionRect } from './calibration'
+import { toPixelRect, type Calibration, type RegionRect } from './calibration'
 import { recognizeText } from './ocr'
 import { bestNameMatchInLines, matchChampionNameInLines, type NameMatch } from './textMatch'
 
@@ -65,4 +65,38 @@ export async function matchLoadingScreenSlots(
     results.push(await matchLoadingScreenSlot(frame, slotId, region, champions, players))
   }
   return results
+}
+
+/** "챔프도 확실하고 소환사명도 확실한" 슬롯이 몇 %인지 — 캘리브레이션 재사용 가능 여부 점수. */
+export function scoreLoadingMatches(matches: LoadingScreenSlotMatch[]): number {
+  if (matches.length === 0) return 0
+  const good = matches.filter(
+    (m) => m.championConfidence >= 1 && (m.player?.confidence ?? 0) >= NAME_MATCH_CONFIDENCE_THRESHOLD,
+  ).length
+  return good / matches.length
+}
+
+/** 이 점수 이상이어야 저장분을 그대로 채택한다. */
+export const CALIBRATION_REUSE_MIN_SCORE = 0.8
+
+/**
+ * 정확히 같은 해상도의 캘리브레이션이 없을 때, 저장해둔 다른 해상도용 후보들을 이
+ * 프레임에 그대로 적용해보고 제일 잘 맞는 걸 찾는다(championMatch.ts의 같은 이름
+ * 함수와 원리는 같고 대상만 다르다). OCR이 아이콘 매칭보다 훨씬 무거워서, 저장된
+ * 후보가 많으면 이 확인 자체가 느려질 수 있다 — 보통 한 사람이 쓰는 해상도는
+ * 한둘뿐이라 실사용에선 크게 안 느껴질 것으로 본다.
+ */
+export async function findBestCalibration(
+  frame: HTMLCanvasElement,
+  candidates: Calibration[],
+  champions: { id: string; name: string }[],
+  players: { id: string; name: string }[],
+): Promise<{ calibration: Calibration; score: number } | null> {
+  let best: { calibration: Calibration; score: number } | null = null
+  for (const c of candidates) {
+    const matches = await matchLoadingScreenSlots(frame, c.regions, champions, players)
+    const score = scoreLoadingMatches(matches)
+    if (!best || score > best.score) best = { calibration: c, score }
+  }
+  return best && best.score >= CALIBRATION_REUSE_MIN_SCORE ? best : null
 }

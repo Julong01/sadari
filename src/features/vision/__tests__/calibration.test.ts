@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   clearCalibration,
   fromPixelRect,
+  listCalibrations,
   loadCalibration,
   resolutionKeyOf,
   saveCalibration,
@@ -76,5 +77,25 @@ describe('캘리브레이션 저장/로드', () => {
 
   it('저장된 게 없으면 null', () => {
     expect(loadCalibration('banpick', '9999x9999')).toBeNull()
+  })
+})
+
+describe('listCalibrations — 해상도 무관하게 이 kind로 저장된 것 전부', () => {
+  it('같은 kind로 저장된 여러 해상도를 다 가져온다', () => {
+    saveCalibration('banpick', '1920x1080', { a: { x: 0, y: 0, w: 1, h: 1 } })
+    saveCalibration('banpick', '2560x1440', { b: { x: 0, y: 0, w: 1, h: 1 } })
+    const all = listCalibrations('banpick')
+    expect(all.map((c) => c.resolutionKey).sort()).toEqual(['1920x1080', '2560x1440'])
+  })
+
+  it('다른 kind는 안 섞인다', () => {
+    saveCalibration('banpick', '1920x1080', { a: { x: 0, y: 0, w: 1, h: 1 } })
+    saveCalibration('loading', '1920x1080', { b: { x: 0, y: 0, w: 1, h: 1 } })
+    expect(listCalibrations('banpick')).toHaveLength(1)
+    expect(listCalibrations('loading')).toHaveLength(1)
+  })
+
+  it('저장된 게 없으면 빈 배열', () => {
+    expect(listCalibrations('banpick')).toEqual([])
   })
 })
