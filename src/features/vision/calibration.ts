@@ -73,6 +73,33 @@ export function clearCalibration(kind: string, resolutionKey: string): void {
   }
 }
 
+/**
+ * 이 kind로 저장된 캘리브레이션을 전부 가져온다. 정확히 같은 해상도가 없을 때(창 크기를
+ * 조금 바꿨다거나 새 모니터 등) 처음부터 다시 그리게 하는 대신, 이미 저장해둔 것 중
+ * 이 프레임에 그나마 잘 맞는 걸 인식 결과로 시험해보고 재사용하려는 용도다 —
+ * 상대좌표(0~1)로 저장돼 있어서 해상도가 좀 달라도 레이아웃 비율이 비슷하면 꽤
+ * 맞아떨어진다(호출하는 쪽이 실제로 인식을 돌려서 판단한다).
+ */
+export function listCalibrations(kind: string): Calibration[] {
+  const results: Calibration[] = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (!key || !key.startsWith(`${PREFIX}:${kind}:`)) continue
+      const raw = localStorage.getItem(key)
+      if (!raw) continue
+      try {
+        results.push(JSON.parse(raw) as Calibration)
+      } catch {
+        // 손상된 항목 하나 때문에 나머지까지 못 읽으면 안 되니 건너뛴다.
+      }
+    }
+  } catch {
+    // localStorage 접근 자체가 막힌 환경이면 빈 배열로 계속 쓸 수 있다.
+  }
+  return results
+}
+
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
 
 /** 상대좌표 region → 프레임 픽셀 사각형. 프레임 경계를 못 벗어나게 clamp한다. */
