@@ -124,7 +124,8 @@ export default function MemberPool({
           <button className="btn ghost" onClick={() => onChangeSelected([])}>선택 해제</button>
           <button
             className="btn ghost"
-            onClick={() => onChangeSelected(players.filter((p) => p.active).map((p) => p.id))}
+            // visiblePlayers 기준 — 게스트가 숨겨진 상태면 "전체 선택"도 그 게스트는 빼고 뽑는다.
+            onClick={() => onChangeSelected(visiblePlayers.filter((p) => p.active).map((p) => p.id))}
           >
             전체 선택
           </button>
