@@ -216,6 +216,16 @@ export default function CaptureBanPickPanel({
 
         {capture.error && <p className="note">{capture.error}</p>}
 
+        {frame && (
+          // 캘리브레이션이 자꾸 다시 뜨면 "해상도가 진짜 매번 똑같은지"부터 의심해야 한다 —
+          // 창 캡쳐/전체화면 캡쳐를 섞어 고르거나 모니터를 옮기면 브라우저가 보고하는
+          // 크기가 달라져서 저장된 캘리브레이션을 못 찾는다. 여기 숫자로 바로 눈에 띄게 한다.
+          <p className="muted" style={{ fontSize: 12 }}>
+            캡쳐 해상도 {frame.width}×{frame.height}
+            {calibrating ? ' · 처음 보는 해상도라 새로 지정합니다' : ' · 저장된 캘리브레이션을 불러왔습니다'}
+          </p>
+        )}
+
         {frame && calibrating && target && (
           <>
             <p className="note">
