@@ -303,7 +303,17 @@ export default function CaptureBanPickPanel({
                     }}
                   >
                     <span>{SIDE_LABEL[s.side]} {s.index + 1}</span>
-                    <button type="button" className="btn tiny ghost" onClick={() => redoSlot(s.id)}>×</button>
+                    {/* 이 버튼이 드래그 감지 div(vision-frame-wrap) 안에 있어서, 포인터
+                       이벤트가 그대로 버블링되면 클릭이 드래그 시작으로도 같이 잡혀 ×가
+                       안 먹는 것처럼 보였다(실제로 겪음) — 여기서 확실히 끊는다. */}
+                    <button
+                      type="button"
+                      className="btn tiny ghost"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); redoSlot(s.id) }}
+                    >
+                      ×
+                    </button>
                   </div>
                 )
               })}
