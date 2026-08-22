@@ -8,7 +8,9 @@ import {
   toPixelRect,
   type RegionRect,
 } from '../calibration'
+import { matchChampionsInRegions, matchPlayerNamesInRegions, type ChampionMatch } from '../championMatch'
 import { MIN_DRAG_SIZE, pointerToFramePixel, pointsToPixelRect, type Point } from '../regionDrag'
+import type { NameMatch } from '../textMatch'
 import { useCaptureFrame } from '../useCaptureFrame'
 
 type Kind = 'banpick' | 'kda'
@@ -32,6 +34,39 @@ export default function CapturePreview() {
   const frameWrapRef = useRef<HTMLDivElement>(null)
   const capture = useCaptureFrame()
   const { frame } = capture
+
+  // "판 기록 화면까지 안 가고 캡쳐 파이프라인만 바로 테스트하고 싶다"(사용자 제안,
+  // Vercel 배포에서 밴픽 인식이 안 되는데 원인이 캡쳐/인식 로직인지 RecordMatch 쪽
+  // 연결인지 구분이 안 되던 상황) — 여기서 실제 인식 함수를 바로 돌려볼 수 있게 한다.
+  // 진짜 멤버 명단이 없는 화면이라, 이름은 줄바꿈으로 구분해 직접 입력받는다.
+  const [testNamesText, setTestNamesText] = useState('')
+  const [champResults, setChampResults] = useState<ChampionMatch[] | null>(null)
+  const [playerResults, setPlayerResults] = useState<Record<string, NameMatch | null> | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [testError, setTestError] = useState<string | null>(null)
+
+  async function runRecognitionTest() {
+    if (!frame || Object.keys(regions).length === 0) return
+    setTesting(true)
+    setTestError(null)
+    try {
+      const testPlayers = testNamesText
+        .split('\n')
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .map((name) => ({ id: name, name }))
+      const [champ, player] = await Promise.all([
+        matchChampionsInRegions(frame, regions),
+        matchPlayerNamesInRegions(frame, regions, testPlayers),
+      ])
+      setChampResults(champ)
+      setPlayerResults(player)
+    } catch (e) {
+      setTestError(e instanceof Error ? e.message : '인식 테스트 실패')
+    } finally {
+      setTesting(false)
+    }
+  }
 
   const resolutionKey = frame ? resolutionKeyOf(frame.width, frame.height) : null
 
@@ -88,9 +123,13 @@ export default function CapturePreview() {
   return (
     <div className="card">
       <div className="stage-head">
-        <h2>화면 캡쳐 (베타)</h2>
-        <span className="muted">캘리브레이션 실험용 — 실제 밴픽 인식은 판 기록 화면의 "밴픽 캡쳐로 자동인식"에 있음</span>
+        <h2>화면 캡쳐 (베타 · 디버그용)</h2>
+        <span className="muted">캘리브레이션+인식 실험용 — 실제 사용 화면은 판 기록의 "밴픽/로딩화면 캡쳐로 자동인식"</span>
       </div>
+
+      <p className="muted" style={{ fontSize: 11 }} title="Vercel 배포가 최신 커밋인지 확인용">
+        빌드: {__BUILD_COMMIT__} · {__BUILD_TIME__}
+      </p>
 
       {!capture.supported && <p className="empty">이 브라우저는 화면 공유(getDisplayMedia)를 지원하지 않습니다.</p>}
 
@@ -178,6 +217,44 @@ export default function CapturePreview() {
                   </figure>
                 )
               })}
+            </div>
+          )}
+
+          {kind === 'banpick' && Object.keys(regions).length > 0 && (
+            <div className="member-form">
+              <h3 className="stage-title" style={{ fontSize: 13 }}>인식 테스트 (판 기록 화면 안 거치고 바로 확인)</h3>
+              <p className="muted" style={{ fontSize: 11 }}>
+                아이콘 매칭은 실제 챔프 사전으로 바로 돌아간다. 소환사명 자동매칭 테스트용으로
+                한 줄에 한 명씩 이름을 넣으면 그 목록 기준으로 매칭해본다(실제 멤버 명단 아님).
+              </p>
+              <textarea
+                rows={4}
+                placeholder={'테스트용 이름(한 줄에 하나)\n예: 김주영\naywill'}
+                value={testNamesText}
+                onChange={(e) => setTestNamesText(e.target.value)}
+              />
+              <div className="row-gap">
+                <button className="btn primary" onClick={runRecognitionTest} disabled={testing}>
+                  {testing ? '인식 중…' : '인식 테스트 실행'}
+                </button>
+              </div>
+              {testError && <p className="note">{testError}</p>}
+              {champResults && (
+                <ul className="champ-list">
+                  {champResults.map((c) => (
+                    <li key={c.slotId}>
+                      <span className="slot-name">{c.slotId}</span>
+                      <strong className="name">{c.championName ?? '미정'}</strong>
+                      <span className="muted">신뢰도 {Math.round(c.confidence * 100)}%</span>
+                      <span className="muted">
+                        이름 매칭: {playerResults?.[c.slotId]
+                          ? `${playerResults[c.slotId]!.name} (${Math.round(playerResults[c.slotId]!.confidence * 100)}%)`
+                          : '없음'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </>
