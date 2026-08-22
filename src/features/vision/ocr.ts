@@ -6,16 +6,25 @@
  * 컴포넌트가 동시에 불러도 초기화는 한 번만 나가게 프로미스를 공유한다(iconHashCache.ts와
  * 같은 패턴).
  */
-import { createWorker, type Worker } from 'tesseract.js'
+import { createWorker, PSM, type Worker } from 'tesseract.js'
 
 let workerPromise: Promise<Worker> | null = null
 
 function getWorker(): Promise<Worker> {
   if (!workerPromise) {
-    workerPromise = createWorker('eng+kor').catch((e) => {
-      workerPromise = null
-      throw e
-    })
+    workerPromise = createWorker('eng+kor')
+      .then(async (worker) => {
+        // 실제 로딩화면 캡쳐로 실측한 결과 — 기본 PSM(AUTO, 문단 구조를 찾으려 함)으론
+        // 챔프명·소환사명 두 줄짜리 작은 크롭에서 거의 아무것도 못 읽었다("미정"만
+        // 뜨던 원인). "이 영역은 통째로 한 덩어리 텍스트다"로 알려주는
+        // SINGLE_BLOCK으로 바꾸니 정확히 읽혔다 — 빠뜨렸던 설정이라 여기서 고정한다.
+        await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK })
+        return worker
+      })
+      .catch((e) => {
+        workerPromise = null
+        throw e
+      })
   }
   return workerPromise
 }
