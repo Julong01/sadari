@@ -16,10 +16,12 @@ import {
 import {
   findBestCalibration,
   matchChampionsInRegions,
+  matchPlayerNamesInRegions,
   MATCH_CONFIDENCE_THRESHOLD,
   type ChampionMatch,
 } from '../championMatch'
 import { MIN_DRAG_SIZE, pointerToFramePixel, pointsToPixelRect, type Point } from '../regionDrag'
+import { NAME_MATCH_CONFIDENCE_THRESHOLD } from '../textMatch'
 import { useAutoRecognize } from '../useAutoRecognize'
 import { useCaptureFrame } from '../useCaptureFrame'
 import { useFrameHistory } from '../useFrameHistory'
@@ -86,8 +88,10 @@ export default function CaptureBanPickPanel({
   const [matching, setMatching] = useState(false)
   const [matchError, setMatchError] = useState<string | null>(null)
   const [overrides, setOverrides] = useState<Record<string, string>>({})
-  /** 슬롯 id -> 이 챔프를 고른 실제 플레이어 id. 자동 추측 없이 항상 사람이 고른다. */
+  /** 슬롯 id -> 이 챔프를 고른 실제 플레이어 id. 텍스트로 자동매칭되거나 사람이 고른다. */
   const [assignedPlayer, setAssignedPlayer] = useState<Record<string, string>>({})
+  /** assignedPlayer 중 어떤 게 자동매칭인지 — "자동" 배지 표시용. 사람이 직접 고르면 빠진다. */
+  const [autoAssignedIds, setAutoAssignedIds] = useState<Record<string, boolean>>({})
   /** 정확히 같은 해상도가 없어서 다른 저장분을 시험해보는 중 — 이 확인 자체가 몇백ms 걸린다. */
   const [probingCalibration, setProbingCalibration] = useState(false)
   const [autoAdoptedNote, setAutoAdoptedNote] = useState<string | null>(null)
@@ -113,6 +117,7 @@ export default function CaptureBanPickPanel({
       setMatches(null)
       setOverrides({})
       setAssignedPlayer({})
+      setAutoAssignedIds({})
       return
     }
     const key = resolutionKeyOf(frame.width, frame.height)
@@ -233,12 +238,39 @@ export default function CaptureBanPickPanel({
     setMatches(null)
   }
 
+  /**
+   * 챔프는 아이콘으로, "누구 것인지"는 크롭 안에 소환사명 텍스트가 같이 잡혀 있으면
+   * OCR로 자동 매칭한다(사용자 제안 — "있는 멤버는 인식해서 바인드 못 해줘?").
+   * 텍스트가 없거나 신뢰도가 낮으면 그냥 못 채우고 지나갈 뿐이라, 기존 드롭다운
+   * 경로는 그대로 살아있다 — 이미 사람이 고른 슬롯은 덮어쓰지 않는다.
+   */
+  const recognize = useCallback(
+    async (targetFrame: HTMLCanvasElement) => {
+      setMatches(await matchChampionsInRegions(targetFrame, regions))
+      try {
+        const playerMatches = await matchPlayerNamesInRegions(targetFrame, regions, [...leftPlayers, ...rightPlayers])
+        const auto: Record<string, string> = {}
+        for (const [slotId, m] of Object.entries(playerMatches)) {
+          if (m && m.confidence >= NAME_MATCH_CONFIDENCE_THRESHOLD) auto[slotId] = m.id
+        }
+        if (Object.keys(auto).length > 0) {
+          setAssignedPlayer((prev) => ({ ...auto, ...prev })) // prev(사람이 고른 값)가 우선한다
+          const autoFlags = Object.fromEntries(Object.keys(auto).map((slotId) => [slotId, true]))
+          setAutoAssignedIds((prev) => ({ ...autoFlags, ...prev }))
+        }
+      } catch {
+        // 이름 자동매칭 실패는 조용히 넘어간다 — 챔프 인식은 이미 끝났으니 드롭다운으로 고르면 된다.
+      }
+    },
+    [regions, leftPlayers, rightPlayers],
+  )
+
   async function runMatch() {
     if (!frame) return
     setMatching(true)
     setMatchError(null)
     try {
-      setMatches(await matchChampionsInRegions(frame, regions))
+      await recognize(frame)
     } catch {
       setMatchError('챔프 인식에 실패했습니다 — 네트워크 상태를 확인하고 다시 시도해주세요.')
     } finally {
@@ -257,7 +289,7 @@ export default function CaptureBanPickPanel({
     async (stableFrame: HTMLCanvasElement) => {
       setAutoRecognizing(true)
       try {
-        setMatches(await matchChampionsInRegions(stableFrame, regions))
+        await recognize(stableFrame)
         setMatchError(null)
       } catch {
         // 자동 인식 실패는 조용히 넘어간다 — 다음 안정 프레임에서 다시 시도되고,
@@ -266,7 +298,7 @@ export default function CaptureBanPickPanel({
         setAutoRecognizing(false)
       }
     },
-    [regions],
+    [recognize],
   )
   useAutoRecognize(capture.session, !calibrating && !!frame, handleStableFrame)
 
@@ -486,9 +518,10 @@ export default function CaptureBanPickPanel({
                           <select
                             className="vision-player-select"
                             value={assignedPlayer[s.id] ?? ''}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setAssignedPlayer((prev) => ({ ...prev, [s.id]: e.target.value }))
-                            }
+                              setAutoAssignedIds((prev) => ({ ...prev, [s.id]: false })) // 사람이 직접 고쳤으니 배지는 뗀다
+                            }}
                           >
                             <option value="">→ 누구?</option>
                             {candidates.map((p) => (
@@ -498,6 +531,7 @@ export default function CaptureBanPickPanel({
                               </option>
                             ))}
                           </select>
+                          {autoAssignedIds[s.id] && assignedPlayer[s.id] && <span className="badge ok">자동</span>}
                         </div>
                       )
                     })}
