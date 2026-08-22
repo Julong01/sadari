@@ -24,6 +24,7 @@ import { MIN_DRAG_SIZE, pointerToFramePixel, pointsToPixelRect, type Point } fro
 import { useAutoRecognize } from '../useAutoRecognize'
 import { useCaptureFrame } from '../useCaptureFrame'
 import { useFrameHistory } from '../useFrameHistory'
+import CalibrationMagnifier from './CalibrationMagnifier'
 import type { BanPickApplyItem } from './CaptureBanPickPanel'
 import FrameHistoryStrip from './FrameHistoryStrip'
 
@@ -71,6 +72,9 @@ export default function CaptureLoadingScreenPanel({
   const [cursor, setCursor] = useState(0)
   const [dragStart, setDragStart] = useState<Point | null>(null)
   const [dragNow, setDragNow] = useState<Point | null>(null)
+  /** 돋보기용 — 프레임 픽셀 좌표(어디를 확대해서 보여줄지)와 화면 좌표(돋보기를 어디 띄울지). */
+  const [hoverFramePos, setHoverFramePos] = useState<Point | null>(null)
+  const [hoverScreenPos, setHoverScreenPos] = useState<Point | null>(null)
 
   const [matches, setMatches] = useState<LoadingScreenSlotMatch[] | null>(null)
   const [matching, setMatching] = useState(false)
@@ -169,8 +173,12 @@ export default function CaptureLoadingScreenPanel({
   }
 
   function handlePointerMove(e: React.PointerEvent) {
-    if (!dragStart || !frameWrapRef.current || !frame) return
-    setDragNow(pointerToFramePixel(e, frameWrapRef.current, frame))
+    if (!frameWrapRef.current || !frame || !calibrating) return
+    const framePos = pointerToFramePixel(e, frameWrapRef.current, frame)
+    const wrapRect = frameWrapRef.current.getBoundingClientRect()
+    setHoverScreenPos({ x: e.clientX - wrapRect.left, y: e.clientY - wrapRect.top })
+    setHoverFramePos(framePos)
+    if (dragStart) setDragNow(framePos)
   }
 
   function handlePointerUp() {
@@ -382,14 +390,23 @@ export default function CaptureLoadingScreenPanel({
                 처음부터 다시
               </button>
             </p>
+            <p className="note">
+              💡 <strong>딱 텍스트 두 줄만</strong> 타이트하게 잡아주세요 — 초상화·룬 아이콘·테두리까지
+              같이 잡히면 인식이 크게 흔들립니다(실측 확인). 커서 오른쪽 위에 뜨는 돋보기로 정확한
+              위치를 확인하면서 그리면 됩니다.
+            </p>
             <div
               className="vision-frame-wrap"
               ref={frameWrapRef}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
+              onPointerLeave={() => setHoverFramePos(null)}
             >
               <img className="vision-frame" src={frame.toDataURL()} alt="캡쳐된 프레임" draggable={false} />
+              {hoverFramePos && hoverScreenPos && (
+                <CalibrationMagnifier frame={frame} point={dragNow ?? hoverFramePos} screenPos={hoverScreenPos} />
+              )}
               {BANPICK_SLOT_SEQUENCE.filter((s) => regions[s.id]).map((s) => {
                 const px = toPixelRect(frame.width, frame.height, regions[s.id])
                 return (
