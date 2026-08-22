@@ -4,6 +4,7 @@ import { LANE_LABEL, type Lane } from '../../../types'
 import { BANPICK_SLOT_SEQUENCE, SIDE_SLOT_COUNT, type Side } from '../banpickSlots'
 import { cropFrame } from '../capture'
 import {
+  clearCalibration,
   fromPixelRect,
   loadCalibration,
   resolutionKeyOf,
@@ -163,6 +164,19 @@ export default function CaptureBanPickPanel({
     setMatches(null)
   }
 
+  /**
+   * 예전 스킴으로 저장된 캘리브레이션이 지금 슬롯 구성과 안 맞아서 10개를 다 그려도
+   * cursor가 영영 -1이 안 되는 경우(실제로 겪음) 빠져나올 방법이 없었다 — 다 그린
+   * 뒤에만 뜨던 "캘리브레이션 다시하기"를 그리는 도중에도 쓸 수 있게 뺐다. 이 해상도의
+   * 저장분 자체를 지워서 다음에 새로 시작해도 옛날 값이 다시 안 섞이게 한다.
+   */
+  function resetCalibration() {
+    if (frame) clearCalibration(CALIBRATION_KIND, resolutionKeyOf(frame.width, frame.height))
+    setRegions({})
+    setCursor(0)
+    setMatches(null)
+  }
+
   async function runMatch() {
     if (!frame) return
     setMatching(true)
@@ -262,6 +276,10 @@ export default function CaptureBanPickPanel({
               처음 보는 해상도({frame.width}×{frame.height})라 칸 위치를 한 번만 지정할게요. 지금:{' '}
               <strong>{SIDE_LABEL[target.side]} 화면 {target.index + 1}번째 칸</strong>의 챔프 아이콘 위를
               드래그해서 표시해주세요. ({BANPICK_SLOT_SEQUENCE.length - Math.max(cursor, 0)}개 남음)
+              {' '}
+              <button type="button" className="btn tiny ghost" onClick={resetCalibration}>
+                처음부터 다시
+              </button>
             </p>
             <div
               className="vision-frame-wrap"
