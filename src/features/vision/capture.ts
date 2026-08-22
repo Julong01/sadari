@@ -15,7 +15,16 @@ export function isCaptureSupported(): boolean {
   return typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia
 }
 
-/** 화면/창/탭 공유를 요청하고, 숨겨진 <video>로 흘려서 언제든 프레임을 뽑을 수 있게 한다. */
+/**
+ * 화면/창/탭 공유를 요청하고, 숨겨진 <video>로 흘려서 언제든 프레임을 뽑을 수 있게 한다.
+ *
+ * 반드시 document에 붙여야 한다(실제로 겪은 버그) — `document.createElement('video')`만
+ * 하고 어디에도 안 붙이면, 브라우저 탭이 백그라운드에 있을 때(게임 클라이언트·게임
+ * 창에 포커스가 가 있는 게 이 기능의 기본 사용 시나리오다) 디코딩 자체가 아예 안
+ * 돌아서 `play()`가 안 끝나거나 `loadedmetadata`가 영영 안 온다 — "공유는 됐는데
+ * 캡쳐 버튼이 안 뜬다"는 증상으로 나타난다. `display:none`은 일부 브라우저에서
+ * 렌더링을 멈추므로 화면 밖으로 밀어내는 방식으로 숨긴다.
+ */
 export async function startCapture(): Promise<CaptureSession> {
   const stream = await navigator.mediaDevices.getDisplayMedia({
     video: { frameRate: 5 }, // 정지 프레임만 필요해서 낮게 잡아 대역폭을 아낀다
@@ -24,16 +33,33 @@ export async function startCapture(): Promise<CaptureSession> {
   const video = document.createElement('video')
   video.muted = true
   video.playsInline = true
+  video.style.position = 'fixed'
+  video.style.left = '-99999px'
+  video.style.top = '0'
   video.srcObject = stream
+  document.body.appendChild(video)
   await video.play()
   await waitForVideoSize(video)
   return { stream, video }
 }
 
-function waitForVideoSize(video: HTMLVideoElement): Promise<void> {
+/**
+ * `loadedmetadata`가 영영 안 오면(위 버그 말고 다른 이유로도 있을 수 있다) 화면이 그냥
+ * "공유 중" 상태로 조용히 멈춰 있는 것처럼 보인다 — 타임아웃을 둬서 그 경우엔 에러로
+ * 떨어지게 한다(`start()`가 잡아서 사용자에게 실패 메시지를 보여준다).
+ */
+function waitForVideoSize(video: HTMLVideoElement, timeoutMs = 8000): Promise<void> {
   if (video.videoWidth > 0) return Promise.resolve()
-  return new Promise((resolve) => {
-    video.addEventListener('loadedmetadata', () => resolve(), { once: true })
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('캡쳐 화면 크기를 확인하지 못했습니다')), timeoutMs)
+    video.addEventListener(
+      'loadedmetadata',
+      () => {
+        clearTimeout(timer)
+        resolve()
+      },
+      { once: true },
+    )
   })
 }
 
@@ -47,6 +73,7 @@ export function onCaptureEnded(session: CaptureSession, cb: () => void): () => v
 export function stopCapture(session: CaptureSession): void {
   session.stream.getTracks().forEach((t) => t.stop())
   session.video.srcObject = null
+  session.video.remove()
 }
 
 /** 지금 이 순간의 비디오 프레임을 캔버스에 그려서 반환한다 — 이후 크롭/분석은 이 캔버스 기준. */
