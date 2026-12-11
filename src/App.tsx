@@ -13,6 +13,8 @@ import CapturePreview from './features/vision/components/CapturePreview'
 import AllRandomStage from './features/allRandom/AllRandomStage'
 import type { LanePair } from './features/allRandom/allRandom'
 import AuctionStage from './features/auction/AuctionStage'
+import CoffeeBoard from './features/coffee/CoffeeBoard'
+import { coffeeTransfers } from './features/coffee/coffee'
 import { DEFAULT_RATING_OPTIONS, ratingBreakdowns, withRatings } from './features/rating/rating'
 import { shuffle } from './lib/ladder'
 import { clearMyId, loadMyId, saveMyId } from './lib/identity'
@@ -24,7 +26,7 @@ import { dateKey, playerById, usedChampionsAll } from './lib/stats'
 import { EMPTY_STATE, LANES, type AppState, type MatchOutcome, type MatchRecord, type Player } from './types'
 import './styles.css'
 
-type View = 'dashboard' | 'calendar' | 'session' | 'draft' | 'members' | 'vision'
+type View = 'dashboard' | 'calendar' | 'session' | 'draft' | 'members' | 'coffee' | 'vision'
 /** 새 세트 화면 안에서의 단계 — 참가자를 다 뽑기 전엔 방법을 고를 수 없다. */
 type DraftMode = 'pick' | 'ladder' | 'manual' | 'allRandom' | 'auction'
 
@@ -266,7 +268,8 @@ export default function App() {
     setSelectedIds([])
     setSessionDate(todayKey)
     setView('session')
-    setToast('기록 완료 — 스탬프 +1')
+    const coffee = coffeeTransfers([match]).length
+    setToast(coffee > 0 ? `기록 완료 — 스탬프 +1 · ☕ 커피 ${coffee}잔 이동` : '기록 완료 — 스탬프 +1')
   }
 
   /**
@@ -366,6 +369,7 @@ export default function App() {
           // 게스트는 MemberPool에서 기본 숨김이라, 탭 숫자도 크루 고정 멤버만 센다 —
           // 안 그러면 게스트 추가할 때마다 숫자만 몰래 올라가서 숨김 필터랑 안 맞는다.
           ['members', `멤버 ${state.players.filter((p) => p.origin === 'crew').length}`],
+          ['coffee', '☕ 커피'],
           ['vision', '캡쳐(베타)'],
         ] as [View, string][]).map(([id, label]) => (
           <button key={id} className={`tab ${view === id ? 'on' : ''}`} onClick={() => setView(id)}>
@@ -497,6 +501,8 @@ export default function App() {
             onToast={setToast}
           />
         )}
+
+        {view === 'coffee' && <CoffeeBoard players={state.players} matches={state.matches} meId={me.id} />}
 
         {view === 'vision' && <CapturePreview />}
       </main>
