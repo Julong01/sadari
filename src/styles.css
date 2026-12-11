@@ -455,3 +455,81 @@ table.grid th.num, table.grid td.num { text-align: right; }
 }
 .vision-thumb-sm { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; flex: none; }
 .vision-player-select { margin-left: auto; font-size: 12px; max-width: 140px; }
+
+/* ── 올랜덤 · 경매 공용 ───────────────────────────────── */
+.ar-options { display: flex; flex-wrap: wrap; gap: 14px 22px; margin: 6px 0 12px; }
+.ar-opt { display: flex; flex-direction: column; gap: 6px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button {
+  background: transparent; color: var(--muted); border: 0; border-right: 1px solid var(--line);
+  padding: 7px 12px; font: inherit; cursor: pointer;
+}
+.seg button:last-child { border-right: 0; }
+.seg button.on { background: var(--accent); color: #0b1020; font-weight: 600; }
+.btn.big { padding: 11px 26px; font-size: 15px; margin-top: 6px; }
+
+.ar-board { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.ar-team h3 { margin: 0 0 8px; font-size: 15px; }
+.ar-team.team-a h3 { color: var(--accent); }
+.ar-team.team-b h3 { color: var(--accent-2); }
+.ar-slot {
+  display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 10px; margin-bottom: 6px;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
+}
+.ar-slot.shown { animation: ar-flip .35s ease-out; }
+@keyframes ar-flip { from { transform: rotateX(80deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.ar-lane { width: 34px; font-size: 12px; color: var(--muted); flex: none; }
+.ar-name { font-weight: 600; flex: 1; min-width: 0; }
+.ar-champ { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.ar-champ img { width: 30px; height: 30px; border-radius: 6px; }
+.ar-hidden { color: var(--muted); font-size: 18px; flex: 1; text-align: center; }
+
+.auc-layout { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 14px; align-items: start; }
+.auc-team { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.auc-team.leading { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn) inset; }
+.auc-team h3 { margin: 0 0 8px; font-size: 15px; display: flex; justify-content: space-between; }
+.auc-team.team-a h3 { color: var(--accent); }
+.auc-team.team-b h3 { color: var(--accent-2); }
+.auc-team ul { list-style: none; margin: 0; padding: 0; }
+.auc-team li { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.auc-points { color: var(--text); font-variant-numeric: tabular-nums; }
+.auc-center { display: flex; flex-direction: column; gap: 10px; text-align: center; }
+.auc-lot { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.auc-lot-name { font-size: 24px; font-weight: 700; margin: 4px 0; }
+.auc-bid { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 20px; min-height: 34px; }
+.auc-timer { font-size: 14px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.auc-timer.hot { color: var(--danger); border-color: var(--danger); }
+.team-tag { font-size: 13px; padding: 2px 8px; border-radius: 999px; color: #0b1020; font-weight: 600; }
+.team-tag.team-a { background: var(--accent); }
+.team-tag.team-b { background: var(--accent-2); }
+.auc-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.auc-bidbox { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.auc-bidbox.team-a { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.auc-bidbox.team-b { border-color: color-mix(in srgb, var(--accent-2) 50%, var(--line)); }
+
+@media (max-width: 720px) {
+  .ar-board, .auc-controls { grid-template-columns: 1fr; }
+  .auc-layout { grid-template-columns: 1fr 1fr; }
+  .auc-center { grid-column: 1 / -1; order: -1; }
+}
+
+/* ── 전적(Riot) · 보정 · AI ───────────────────────────── */
+.rating-bar { margin-bottom: 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; }
+.rating-bar label { display: inline-flex; gap: 4px; align-items: center; }
+.member.expanded { flex-wrap: wrap; }
+.riot-detail { flex-basis: 100%; margin-top: 8px; padding: 10px; background: var(--panel-2); border-radius: 10px; }
+.riot-champs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.riot-champs .chip img { width: 18px; height: 18px; border-radius: 4px; }
+.riot-games { display: flex; gap: 3px; margin-top: 8px; flex-wrap: wrap; }
+.riot-game { width: 22px; height: 22px; border-radius: 5px; font-size: 11px; display: grid; place-items: center; color: #0b1020; font-weight: 700; }
+.riot-game.win { background: var(--ok); }
+.riot-game.loss { background: var(--danger); }
+
+.ai-box { margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.ai-error { color: var(--danger); margin: 8px 0 0; }
+.ai-headline { font-size: 16px; font-weight: 600; margin: 10px 0 4px; }
+.ai-factors { margin: 0 0 8px; padding-left: 18px; }
+.ai-edge { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+.ai-edge.edge-A { color: var(--accent); border-color: var(--accent); }
+.ai-edge.edge-B { color: var(--accent-2); border-color: var(--accent-2); }
+.ai-tips p { margin: 4px 0; }

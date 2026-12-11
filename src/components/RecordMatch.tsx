@@ -5,7 +5,7 @@ import CaptureLoadingScreenPanel from '../features/vision/components/CaptureLoad
 import ChampionPicker from './ChampionPicker'
 import PredictionScreen from './PredictionScreen'
 import type { Assignment } from './TeamResult'
-import type { MatchOutcome } from '../types'
+import type { MatchOutcome, MatchRecord } from '../types'
 
 export interface RecordedChamp {
   playerId: string
@@ -26,6 +26,10 @@ interface Props {
   banned?: string[]
   /** 팀 결과(TeamResult) 화면으로 돌아간다 — 배정 자체를 다시 손보고 싶을 때. */
   onBack: () => void
+  /** 올랜덤처럼 챔프까지 미리 정해진 판이면 playerId → 챔프명으로 채워서 시작한다. */
+  initialChampions?: Record<string, string>
+  /** AI 분석 컨텍스트용 내전 기록 */
+  matches?: MatchRecord[]
 }
 
 interface Kda {
@@ -51,9 +55,9 @@ function parseKda(kda: Kda) {
 const CHAMPION_DRAG = 'application/x-champion'
 const PLAYER_DRAG = 'application/x-player-id'
 
-export default function RecordMatch({ assignments, onSave, banned = [], onBack }: Props) {
+export default function RecordMatch({ assignments, onSave, banned = [], onBack, initialChampions, matches = [] }: Props) {
   const [winner, setWinner] = useState<MatchOutcome>('NONE')
-  const [champs, setChamps] = useState<Record<string, string>>({})
+  const [champs, setChamps] = useState<Record<string, string>>(() => ({ ...initialChampions }))
   const [kdas, setKdas] = useState<Record<string, Kda>>({})
   const [champions, setChampions] = useState<ChampionInfo[]>([])
   const [query, setQuery] = useState('')
@@ -400,7 +404,7 @@ export default function RecordMatch({ assignments, onSave, banned = [], onBack }
         </div>
       </div>
 
-      {allPicked && <PredictionScreen teamLabels={[teamA, teamB]} pairs={predictionPairs} />}
+      {allPicked && <PredictionScreen teamLabels={[teamA, teamB]} pairs={predictionPairs} matches={matches} />}
     </>
   )
 }

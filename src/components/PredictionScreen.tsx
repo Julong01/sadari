@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { loadChampions, type ChampionInfo } from '../lib/champions'
 import { balanceOf, effectiveScore, laneFitKind, LANE_FIT_LABEL, shortTier, toTeams } from '../lib/scoring'
-import type { Lane, Player } from '../types'
+import type { Lane, MatchRecord, Player } from '../types'
+import AiAnalysis from '../features/ai/AiAnalysis'
 
 export interface PredictionPair {
   lane: Lane | null
@@ -14,6 +15,8 @@ export interface PredictionPair {
 interface Props {
   teamLabels: [string, string]
   pairs: PredictionPair[]
+  /** AI 분석 컨텍스트용 내전 기록 */
+  matches?: MatchRecord[]
 }
 
 /**
@@ -23,7 +26,7 @@ interface Props {
  * 챔프가 이 점수에 영향을 주지는 않는다 — "우리 팀이 이렇게 됐다"를 게임 들어가기
  * 전에 정리해서 보여주는 용도.
  */
-export default function PredictionScreen({ teamLabels, pairs }: Props) {
+export default function PredictionScreen({ teamLabels, pairs, matches = [] }: Props) {
   const [champions, setChampions] = useState<ChampionInfo[]>([])
 
   useEffect(() => {
@@ -86,6 +89,8 @@ export default function PredictionScreen({ teamLabels, pairs }: Props) {
           ))}
         </tbody>
       </table>
+
+      <AiAnalysis pairs={pairs} teamLabels={teamLabels} matches={matches} champions={champions} />
     </div>
   )
 }
