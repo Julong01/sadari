@@ -13,7 +13,9 @@ import AllRandomStage from './features/allRandom/AllRandomStage'
 import type { LanePair } from './features/allRandom/allRandom'
 import AuctionStage from './features/auction/AuctionStage'
 import CoffeeBoard from './features/coffee/CoffeeBoard'
+import BetBar from './features/coffee/BetBar'
 import { coffeeTransfers } from './features/coffee/coffee'
+import { seriesScore, seriesStatus } from './features/coffee/series'
 import { DEFAULT_RATING_OPTIONS, ratingBreakdowns, withRatings } from './features/rating/rating'
 import { shuffle } from './lib/ladder'
 import { pullRemoteState, pushFearlessReset, pushMatch, pushPlayer, removeRemotePlayer } from './lib/remoteSync'
@@ -21,7 +23,9 @@ import { optimizeTeams, suggestLanePairs } from './lib/scoring'
 import { buildSlots } from './lib/slots'
 import { exportState, importState, loadState, saveState, uid } from './lib/storage'
 import { dateKey, usedChampionsAll } from './lib/stats'
-import { EMPTY_STATE, LANES, type AppState, type MatchOutcome, type MatchRecord, type Player } from './types'
+import {
+  BEST_OF_LABEL, EMPTY_STATE, LANES, type AppState, type BestOf, type MatchBet, type MatchOutcome, type MatchRecord, type Player,
+} from './types'
 import './styles.css'
 
 type View = 'dashboard' | 'calendar' | 'session' | 'draft' | 'members' | 'coffee' | 'vision'
@@ -40,6 +44,12 @@ export default function App() {
   const [draftMode, setDraftMode] = useState<DraftMode>('pick')
   /** 올랜덤처럼 챔프까지 미리 정해진 판 — 기록 화면에 채워서 넘긴다. */
   const [presetChampions, setPresetChampions] = useState<Record<string, string> | undefined>()
+  /** 다음 판을 커피 내기로 걸지(0 = 안 함). 판마다 체크 — 세트가 끝나면 다시 '안 함'. */
+  const [betChoice, setBetChoice] = useState<BestOf | 0>(0)
+  /** 진행 중인 커피 내기 세트. 같은 팀으로 이어서 치는 동안 유지된다. */
+  const [activeBet, setActiveBet] = useState<MatchBet | null>(null)
+  /** 세트 다음 판으로 넘어갈 때 기록 화면(승자·챔프 입력)을 새로 그리기 위한 키 */
+  const [recordKey, setRecordKey] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -63,7 +73,11 @@ export default function App() {
             const local = s.players.find((p) => p.id === rp.id)
             return local && !rp.riotId && local.riotId ? { ...rp, riotId: local.riotId, riot: local.riot } : rp
           }),
-          matches: remote.matches,
+          // bet 컬럼 마이그레이션 전 DB면 원격 판에 내기 정보가 없다 — 이 기기에 있던 건 살린다.
+          matches: remote.matches.map((rm) => {
+            const local = s.matches.find((m) => m.id === rm.id)
+            return !rm.bet && local?.bet ? { ...rm, bet: local.bet } : rm
+          }),
           fearlessResets: remote.fearlessResets,
         }))
         if (showToast) setToast('새로고침 완료')
@@ -219,6 +233,7 @@ export default function App() {
   }
 
   function resetDraft() {
+    setActiveBet(null)
     setSelectedIds([])
     setAssignments(null)
     setConfirmed(null)
@@ -230,7 +245,8 @@ export default function App() {
     if (!confirmed) return
     const draftId = uid()
     const matchId = uid()
-    const match = {
+    const bet: MatchBet | undefined = activeBet ?? (betChoice ? { id: uid(), bestOf: betChoice } : undefined)
+    const match: MatchRecord = {
       id: matchId,
       draftId,
       createdAt: Date.now(),
@@ -243,6 +259,7 @@ export default function App() {
         lane: a.slot.lane,
       })),
       champions: champions.filter((c) => c.champion),
+      ...(bet ? { bet } : {}),
     }
     pushMatch(match).catch(() => setToast('동기화 실패 — 이 기기엔 저장됐습니다'))
     setState((s) => ({
@@ -264,14 +281,34 @@ export default function App() {
       matches: [...s.matches, match],
       stamps: s.stamps + 1,
     }))
+
+    const series = bet
+      ? seriesStatus(bet.id, bet.bestOf, [...state.matches.filter((m) => m.bet?.id === bet.id), match])
+      : null
+    if (bet && series && !series.winner) {
+      // 세트 진행 중 — 같은 팀 그대로 다음 판 기록 화면으로(라인은 거기서 드래그로 바꿀 수 있다).
+      setActiveBet(bet)
+      setAssignments(finalOrder)
+      setConfirmed(finalOrder)
+      setPresetChampions(undefined)
+      setRecordKey((k) => k + 1)
+      setToast(`☕ ${BEST_OF_LABEL[bet.bestOf]} ${seriesScore(series)} — 같은 팀으로 다음 판`)
+      return
+    }
+    setActiveBet(null)
+    setBetChoice(0)
     setAssignments(null)
     setConfirmed(null)
     setPresetChampions(undefined)
     setSelectedIds([])
     setSessionDate(todayKey)
     setView('session')
-    const coffee = coffeeTransfers([match]).length
-    setToast(coffee > 0 ? `기록 완료 — 스탬프 +1 · ☕ 커피 ${coffee}잔 이동` : '기록 완료 — 스탬프 +1')
+    if (series?.winner) {
+      const coffee = coffeeTransfers([...state.matches, match]).filter((t) => t.betId === bet!.id).length
+      setToast(`☕ ${BEST_OF_LABEL[bet!.bestOf]} ${series.winner}팀 승리 (${seriesScore(series)}) — 커피 ${coffee}잔 이동`)
+    } else {
+      setToast('기록 완료 — 스탬프 +1')
+    }
   }
 
   /**
@@ -454,7 +491,25 @@ export default function App() {
             )}
 
             {confirmed && (
+              <BetBar
+                active={
+                  activeBet
+                    ? seriesStatus(activeBet.id, activeBet.bestOf, state.matches.filter((m) => m.bet?.id === activeBet.id))
+                    : null
+                }
+                choice={betChoice}
+                onChoose={setBetChoice}
+                onStop={() => {
+                  if (!window.confirm('세트를 중단할까요? 끝나지 않은 세트는 커피가 오가지 않습니다.')) return
+                  setActiveBet(null)
+                  setBetChoice(0)
+                }}
+              />
+            )}
+
+            {confirmed && (
               <RecordMatch
+                key={recordKey}
                 assignments={confirmed}
                 onSave={saveMatch}
                 banned={bannedToday}

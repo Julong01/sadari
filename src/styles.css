@@ -560,3 +560,8 @@ table.grid th.num, table.grid td.num { text-align: right; }
 .quick-add .row-gap { flex-wrap: nowrap; }
 .quick-add-input { flex: 1; min-width: 0; max-width: 520px; }
 .quick-add .muted { margin: 6px 0 0; font-size: 12px; }
+
+/* 커피 내기 세트 바 */
+.bet-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.bet-bar.on { border-color: #c8913a; background: rgba(200, 145, 58, 0.08); }
+.bet-bar .spacer { flex: 1; }

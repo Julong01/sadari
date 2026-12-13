@@ -4,8 +4,13 @@ import { balancesFor, coffeeTransfers, inPeriod, laneKings, personTotals, topRou
 
 let n = 0
 /** a[i]는 A팀 i번 라인, b[i]는 B팀 i번 라인 */
-const match = (winner: 'A' | 'B' | 'NONE', a: string[], b: string[], at = 1_000): MatchRecord => ({
+/** 기본은 판마다 따로 건 단판 내기. bet: null이면 내기 아닌 판. */
+const match = (
+  winner: 'A' | 'B' | 'NONE', a: string[], b: string[], at = 1_000,
+  bet: MatchRecord['bet'] | null = undefined,
+): MatchRecord => ({
   id: `m${++n}`, draftId: '', createdAt: at, winner, champions: [],
+  bet: bet === null ? undefined : bet ?? { id: `bet${n}`, bestOf: 1 },
   lanes: [
     ...a.map((playerId, i) => ({ playerId, team: 'A', lane: LANES[i] })),
     ...b.map((playerId, i) => ({ playerId, team: 'B', lane: LANES[i] })),
@@ -14,6 +19,37 @@ const match = (winner: 'A' | 'B' | 'NONE', a: string[], b: string[], at = 1_000)
 
 const A = ['a1', 'a2', 'a3', 'a4', 'a5']
 const B = ['b1', 'b2', 'b3', 'b4', 'b5']
+
+describe('세트 내기', () => {
+  const bo3 = { id: 'set1', bestOf: 3 as const }
+  it('내기 아닌 판(이전 기록 포함)은 커피 없음', () => {
+    expect(coffeeTransfers([match('A', A, B, 1, null)])).toHaveLength(0)
+  })
+  it('3판2선 — 1:0에선 아직 커피 없음, 2승 채우면 5잔', () => {
+    const g1 = match('A', A, B, 1, bo3)
+    expect(coffeeTransfers([g1])).toHaveLength(0)
+    const g2 = match('B', A, B, 2, bo3)
+    const g3 = match('B', A, B, 3, bo3)
+    const t = coffeeTransfers([g1, g2, g3])
+    expect(t).toHaveLength(5)
+    expect(t.every((x) => x.to.startsWith('b') && x.matchId === g3.id)).toBe(true)
+  })
+  it('라인은 세트를 끝낸 판 기준(중간에 라인 바꿔도)', () => {
+    const swapped = [A[1], A[0], ...A.slice(2)] // A팀 탑·정글 스왑
+    const t = coffeeTransfers([match('A', A, B, 1, bo3), match('A', swapped, B, 2, bo3)])
+    expect(t.find((x) => x.lane === 'TOP')).toMatchObject({ from: 'b1', to: 'a2' })
+  })
+  it('기록 안 함(NONE) 판은 승수에 안 들어감', () => {
+    const t = coffeeTransfers([match('A', A, B, 1, bo3), match('NONE', A, B, 2, bo3)])
+    expect(t).toHaveLength(0)
+  })
+  it('5판3선은 3승해야 끝', () => {
+    const bo5 = { id: 'set5', bestOf: 5 as const }
+    const games = [match('A', A, B, 1, bo5), match('A', A, B, 2, bo5)]
+    expect(coffeeTransfers(games)).toHaveLength(0)
+    expect(coffeeTransfers([...games, match('A', A, B, 3, bo5)])).toHaveLength(5)
+  })
+})
 
 describe('커피 내기', () => {
   it('판당 라인별로 진 사람 → 이긴 사람 1잔, 총 5잔', () => {
