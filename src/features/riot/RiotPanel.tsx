@@ -3,7 +3,7 @@ import { loadChampions, type ChampionInfo } from '../../lib/champions'
 import { formatTier } from '../../lib/scoring'
 import { LANE_LABEL, TIER_LABEL, type Player } from '../../types'
 import type { RatingBreakdown, RatingOptions } from '../rating/rating'
-import { canRefresh, fetchRiotSnapshot, rankToTier, riotStats } from './riot'
+import { canRefresh, fetchRiotSnapshot, rankToTier, refreshPatch, riotStats } from './riot'
 
 function useChampionNames() {
   const [list, setList] = useState<ChampionInfo[]>([])
@@ -69,8 +69,9 @@ export function RiotDetail({ player, rating, onUpdate, onToast }: DetailProps) {
     const res = await fetchRiotSnapshot(player.riotId)
     setBusy(false)
     if (!res.ok) return onToast(res.error)
-    onUpdate({ riot: res.snapshot, riotId: res.snapshot.riotId })
-    onToast(`${player.name} 전적 갱신 완료`)
+    const { patch, tierChanged } = refreshPatch(player, res.snapshot)
+    onUpdate(patch)
+    onToast(tierChanged ? `${player.name} 갱신 완료 — 티어 ${formatTier({ ...player, ...patch })}` : `${player.name} 전적 갱신 완료`)
   }
 
   if (!player.riotId) {
@@ -166,6 +167,7 @@ export function RatingToolbar({
 
   async function refreshAll() {
     let done = 0
+    let tierChanges = 0
     for (const p of targets) {
       setProgress(`${done}/${targets.length} · ${p.name}`)
       const res = await fetchRiotSnapshot(p.riotId!)
@@ -174,11 +176,13 @@ export function RatingToolbar({
         onToast(`${p.name}: ${res.error}${res.retryAfter ? ` (${res.retryAfter}초 뒤)` : ''} — 여기서 멈춥니다`)
         return
       }
-      onUpdatePlayer(p.id, { riot: res.snapshot, riotId: res.snapshot.riotId })
+      const { patch, tierChanged } = refreshPatch(p, res.snapshot)
+      onUpdatePlayer(p.id, patch)
+      if (tierChanged) tierChanges += 1
       done += 1
     }
     setProgress(null)
-    onToast(`전적 ${done}명 갱신 완료`)
+    onToast(`전적 ${done}명 갱신 완료${tierChanges ? ` · 티어 바뀐 사람 ${tierChanges}명` : ''}`)
   }
 
   return (
@@ -202,7 +206,7 @@ export function RatingToolbar({
       </label>
       <span className="spacer" />
       <button className="btn ghost" disabled={!!progress || targets.length === 0} onClick={refreshAll}>
-        {progress ? `갱신 중 ${progress}` : `솔랭 전적 갱신 (${targets.length}명)`}
+        {progress ? `갱신 중 ${progress}` : `솔랭 전적·티어 갱신 (${targets.length}명)`}
       </button>
     </div>
   )
