@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findDuplicate, playerFromRiotId } from '../quickAdd'
+import { planQuickAdd, playerFromRiotId } from '../quickAdd'
 import type { RiotSnapshot } from '../../riot/riot'
 import type { Player } from '../../../types'
 
@@ -54,19 +54,22 @@ describe('playerFromRiotId', () => {
   })
 })
 
-describe('findDuplicate', () => {
+describe('planQuickAdd', () => {
   const roster = [
     { id: 'a', name: '철수', riotId: 'Cheolsu#KR1' },
     { id: 'b', name: '영희' },
   ] as Player[]
 
-  it('Riot ID 대소문자 무시', () => {
-    expect(findDuplicate(roster, 'cheolsu#kr1')?.id).toBe('a')
+  it('같은 Riot ID(대소문자 무시)는 exists', () => {
+    expect(planQuickAdd(roster, 'cheolsu#kr1')).toMatchObject({ kind: 'exists', player: { id: 'a' } })
   })
-  it('같은 이름도 중복으로 본다', () => {
-    expect(findDuplicate(roster, '영희#KR9')?.id).toBe('b')
+  it('Riot ID 없는 같은 이름 멤버엔 붙인다(attach)', () => {
+    expect(planQuickAdd(roster, '영희#KR9')).toMatchObject({ kind: 'attach', player: { id: 'b' } })
   })
-  it('새 사람은 undefined', () => {
-    expect(findDuplicate(roster, '민수#KR1')).toBeUndefined()
+  it('같은 이름에 다른 Riot ID가 있으면 conflict', () => {
+    expect(planQuickAdd(roster, '철수#KR2')).toMatchObject({ kind: 'conflict', player: { id: 'a' } })
+  })
+  it('새 사람은 new', () => {
+    expect(planQuickAdd(roster, '민수#KR1').kind).toBe('new')
   })
 })

@@ -1,15 +1,19 @@
 /**
- * 커피 내기 — 판마다 같은 라인끼리, 진 사람이 이긴 사람에게 커피 1잔.
+ * 커피 내기 — "커피 내기"로 체크하고 친 세트(단판 / 3판2선 / 5판3선)가 끝나면, 진 팀의
+ * 각 라인이 이긴 팀 같은 라인에게 커피 1잔(세트당 5잔). 라인은 세트를 끝낸 판 기준.
  *
- * 따로 저장하지 않고 판 기록(MatchRecord)에서 매번 계산한다. 그래서 예전 판까지 소급
- * 적용되고, 판 기록을 고치거나 지우면 커피 장부도 같이 맞춰진다. 결과를 "기록 안 함"
- * 으로 둔 판과, 라인/팀 정보가 없는 캐주얼 판은 커피가 오가지 않는다.
+ * 따로 저장하지 않고 판 기록(MatchRecord.bet)에서 매번 계산한다. 내기로 체크 안 한 판,
+ * 끝나지 않은(중단된) 세트, 이 기능 전에 기록된 판은 커피가 오가지 않는다.
  */
 import { dateKey } from '../../lib/stats'
 import { LANES, type Lane, type MatchRecord } from '../../types'
+import { allSeries } from './series'
 
 export interface CoffeeTransfer {
+  /** 세트를 끝낸 판 id */
   matchId: string
+  /** 세트 id */
+  betId: string
   at: number
   lane: Lane
   /** 사는 사람(진 쪽) */
@@ -20,16 +24,17 @@ export interface CoffeeTransfer {
 
 export function coffeeTransfers(matches: MatchRecord[]): CoffeeTransfer[] {
   const out: CoffeeTransfer[] = []
-  for (const m of matches) {
-    if (m.winner === 'NONE') continue
+  for (const s of allSeries(matches)) {
+    const m = s.decider
+    if (!m || !s.winner) continue
     for (const lane of LANES) {
-      const winner = m.lanes.find((l) => l.lane === lane && l.team === m.winner)
-      const loser = m.lanes.find((l) => l.lane === lane && l.team && l.team !== m.winner)
+      const winner = m.lanes.find((l) => l.lane === lane && l.team === s.winner)
+      const loser = m.lanes.find((l) => l.lane === lane && l.team && l.team !== s.winner)
       if (!winner || !loser || winner.playerId === loser.playerId) continue
-      out.push({ matchId: m.id, at: m.createdAt, lane, from: loser.playerId, to: winner.playerId })
+      out.push({ matchId: m.id, betId: s.betId, at: m.createdAt, lane, from: loser.playerId, to: winner.playerId })
     }
   }
-  return out
+  return out.sort((a, b) => a.at - b.at)
 }
 
 export type CoffeePeriod = 'all' | 'month' | 'week' | 'today'

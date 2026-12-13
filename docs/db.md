@@ -207,6 +207,17 @@ alter table player add column if not exists riot_snapshot jsonb;
 `pushPlayer`가 그걸 감지해 Riot 필드만 빼고 다시 보낸다. 원격에서 당겨올 때도 원격 행에
 Riot 정보가 없으면 로컬에 있던 걸 유지한다.
 
+### 커피 내기 세트
+
+```sql
+-- 판이 어느 커피 내기 세트(단판/3판2선/5판3선)에 속하는지. 없으면 내기 아닌 판.
+alter table match add column if not exists bet_id uuid;
+alter table match add column if not exists bet_best_of smallint check (bet_best_of in (1, 3, 5));
+```
+
+안 돌리면 `pushMatch`가 PGRST204를 감지해 내기 정보만 빼고 판을 올린다(내기는 그 기기 로컬에만 남음).
+커피 장부는 저장하지 않고 판 기록에서 세트별로 묶어 계산한다(`features/coffee/series.ts`).
+
 ## 동기화되는 것 / 안 되는 것
 
 | 데이터 | 저장 위치 | 이유 |

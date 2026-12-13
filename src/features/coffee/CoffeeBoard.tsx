@@ -59,7 +59,10 @@ export default function CoffeeBoard({ players, matches }: Props) {
           </label>
         </div>
       </div>
-      <p className="note">판마다 같은 라인끼리, 진 사람이 이긴 사람에게 커피 1잔. 기록된 판에서 자동으로 계산합니다.</p>
+      <p className="note">
+        판 기록할 때 <b>커피 내기</b>(단판 / 3판2선 / 5판3선)로 건 세트가 끝나면, 진 팀 각 라인이 이긴 팀 같은 라인에게
+        1잔. 내기로 안 건 판과 중단한 세트는 계산에 안 들어갑니다.
+      </p>
 
       {transfers.length === 0 ? (
         <p className="empty">{PERIOD_LABEL[period]} 기간에 오간 커피가 없습니다.</p>
@@ -69,7 +72,7 @@ export default function CoffeeBoard({ players, matches }: Props) {
             <div className="kpi-card">
               <span className="kpi-label">☕ 오간 커피</span>
               <span className="kpi-value">{transfers.length}잔</span>
-              <span className="kpi-sub">{new Set(transfers.map((t) => t.matchId)).size}판</span>
+              <span className="kpi-sub">{new Set(transfers.map((t) => t.betId)).size}세트</span>
             </div>
             {rich && rich.net > 0 && (
               <div className="kpi-card">

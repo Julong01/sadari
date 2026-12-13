@@ -7,7 +7,7 @@
  */
 import { dateKey } from './stats'
 import { getCrewId, getSupabaseClient, isSupabaseConfigured } from './supabase'
-import { LANES, type Lane, type MatchOutcome, type MatchRecord, type Player } from '../types'
+import { LANES, type BestOf, type Lane, type MatchOutcome, type MatchRecord, type Player } from '../types'
 import type { RiotSnapshot } from '../../server/riot'
 
 interface PlayerRow {
@@ -32,6 +32,9 @@ interface MatchRow {
   session_key: string
   played_at: string
   winner: string | null
+  /** 커피 내기 세트 — 마이그레이션 전 DB엔 컬럼이 없어서 옵셔널 */
+  bet_id?: string | null
+  bet_best_of?: number | null
 }
 
 interface MatchSlotRow {
@@ -109,6 +112,7 @@ export function matchToRows(m: MatchRecord, crewId: string): { match: MatchRow; 
       session_key: dateKey(m.createdAt),
       played_at: new Date(m.createdAt).toISOString(),
       winner: m.winner === 'NONE' ? null : m.winner,
+      ...(m.bet ? { bet_id: m.bet.id, bet_best_of: m.bet.bestOf } : {}),
     },
     slots,
   }
@@ -124,6 +128,9 @@ export function rowsToMatch(row: MatchRow, slotRows: MatchSlotRow[]): MatchRecor
     champions: slotRows
       .filter((s) => s.champion)
       .map((s) => ({ playerId: s.player_id, champion: s.champion! })),
+    ...(row.bet_id && [1, 3, 5].includes(row.bet_best_of ?? 0)
+      ? { bet: { id: row.bet_id, bestOf: row.bet_best_of as BestOf } }
+      : {}),
   }
 }
 
@@ -211,7 +218,14 @@ export async function pushMatch(m: MatchRecord): Promise<void> {
   const rows = matchToRows(m, getCrewId())
   if (!rows) return
   const supabase = getSupabaseClient()
-  const { error: matchErr } = await supabase.from('match').upsert(rows.match)
+  let { error: matchErr } = await supabase.from('match').upsert(rows.match)
+  // bet 컬럼 마이그레이션 전 DB — 내기 정보만 빼고 판 자체는 올린다(내기는 이 기기 로컬에만).
+  if (matchErr?.code === 'PGRST204' && 'bet_id' in rows.match) {
+    const { bet_id: _id, bet_best_of: _bo, ...plain } = rows.match
+    void _id
+    void _bo
+    ;({ error: matchErr } = await supabase.from('match').upsert(plain))
+  }
   if (matchErr) throw matchErr
   const { error: slotErr } = await supabase.from('match_slot').upsert(rows.slots)
   if (slotErr) throw slotErr

@@ -94,6 +94,20 @@ export interface DraftResult {
 
 export type MatchOutcome = 'A' | 'B' | 'NONE'
 
+/** 단판 / 3판2선 / 5판3선 */
+export type BestOf = 1 | 3 | 5
+
+export const BEST_OF_LABEL: Record<BestOf, string> = { 1: '단판', 3: '3판2선', 5: '5판3선' }
+
+/**
+ * 커피 내기 세트. 같은 id를 단 판들이 한 세트다. 세트가 끝나야(한 팀이 과반 승) 커피가
+ * 오간다. 없으면 내기 아닌 판 — 이 기능 전에 기록된 판도 전부 여기 해당.
+ */
+export interface MatchBet {
+  id: string
+  bestOf: BestOf
+}
+
 /** 판 결과 기록. 스탬프·전적·포지션 분포의 원천. */
 export interface MatchRecord {
   id: string
@@ -110,6 +124,8 @@ export interface MatchRecord {
     deaths?: number
     assists?: number
   }[]
+  /** 커피 내기 세트 소속. 없으면 내기 아님. */
+  bet?: MatchBet
 }
 
 export interface AppState {

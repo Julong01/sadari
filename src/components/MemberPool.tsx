@@ -110,7 +110,7 @@ export default function MemberPool({
         </div>
       </div>
 
-      <QuickAddByRiotId players={players} onAdd={onAddPlayer} onToast={onToast} />
+      <QuickAddByRiotId players={players} onAdd={onAddPlayer} onUpdate={onUpdatePlayer} onToast={onToast} />
 
       <RatingToolbar
         players={players}

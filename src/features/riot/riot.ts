@@ -58,3 +58,16 @@ export const RIOT_REFRESH_COOLDOWN_MS = 5 * 60 * 1000
 export function canRefresh(player: Player, now = Date.now()): boolean {
   return !!player.riotId && (!player.riot || now - player.riot.fetchedAt > RIOT_REFRESH_COOLDOWN_MS)
 }
+
+/**
+ * 전적 갱신 결과를 멤버에 반영할 패치. 솔랭 티어가 있으면 티어까지 같이 바꾼다
+ * (갱신 = 최신 티어 적용). 언랭이면 손으로 넣어둔 티어를 건드리지 않는다.
+ */
+export function refreshPatch(player: Player, snapshot: RiotSnapshot): { patch: Partial<Player>; tierChanged: boolean } {
+  const solo = rankToTier(snapshot)
+  const tierChanged = !!solo && (solo.tier !== player.tier || solo.division !== player.division)
+  return {
+    patch: { riot: snapshot, riotId: snapshot.riotId, ...(solo ? { tier: solo.tier, division: solo.division } : {}) },
+    tierChanged,
+  }
+}
