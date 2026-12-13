@@ -35,11 +35,22 @@ export function playerFromRiotId(
   }
 }
 
-/** 같은 Riot ID나 같은 이름이 이미 명단에 있는지 — 중복 추가 방지. */
-export function findDuplicate(players: Player[], input: string): Player | undefined {
+export type QuickAddPlan =
+  | { kind: 'new' }
+  /** Riot ID 없이 등록돼 있던 기존 멤버 — 새로 만들지 않고 Riot ID를 붙인다. */
+  | { kind: 'attach'; player: Player }
+  /** 같은 Riot ID가 이미 있음 */
+  | { kind: 'exists'; player: Player }
+  /** 같은 이름인데 다른 Riot ID가 이미 붙어 있음 — 동명이인일 수 있어 건드리지 않는다. */
+  | { kind: 'conflict'; player: Player }
+
+export function planQuickAdd(players: Player[], input: string): QuickAddPlan {
   const parsed = parseRiotId(input)
-  if (!parsed) return undefined
+  if (!parsed) return { kind: 'new' }
   const rid = `${parsed.gameName}#${parsed.tagLine}`.toLowerCase()
-  const name = parsed.gameName.toLowerCase()
-  return players.find((p) => p.riotId?.toLowerCase() === rid || p.name.toLowerCase() === name)
+  const byRiot = players.find((p) => p.riotId?.toLowerCase() === rid)
+  if (byRiot) return { kind: 'exists', player: byRiot }
+  const byName = players.find((p) => p.name.toLowerCase() === parsed.gameName.toLowerCase())
+  if (!byName) return { kind: 'new' }
+  return byName.riotId ? { kind: 'conflict', player: byName } : { kind: 'attach', player: byName }
 }
