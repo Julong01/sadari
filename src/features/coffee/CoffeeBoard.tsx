@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { loadMyId, saveMyId } from '../../lib/identity'
 import { LANE_LABEL, type MatchRecord, type Player } from '../../types'
 import {
   balancesFor, coffeeTransfers, inPeriod, laneKings, PERIOD_LABEL, personTotals, topRoutes, type CoffeePeriod,
@@ -7,12 +8,13 @@ import {
 interface Props {
   players: Player[]
   matches: MatchRecord[]
-  meId: string
+  // 로그인이 없어서 "내 장부"는 볼 사람을 직접 고른다(이 기기에 마지막 선택을 기억).
 }
 
 const PERIODS: CoffeePeriod[] = ['all', 'month', 'week', 'today']
 
-export default function CoffeeBoard({ players, matches, meId }: Props) {
+export default function CoffeeBoard({ players, matches }: Props) {
+  const [meId, setMeId] = useState<string>(() => loadMyId() ?? '')
   const [period, setPeriod] = useState<CoffeePeriod>('all')
   // 게스트는 매번 다른 사람일 수 있어 장부에서 기본 제외(게스트1이 누적되면 의미가 없다).
   const [withGuests, setWithGuests] = useState(false)
@@ -155,8 +157,23 @@ export default function CoffeeBoard({ players, matches, meId }: Props) {
 
           <div className="cf-cols">
             <section>
-              <h3 className="sub">내 커피 장부 ({name(meId)})</h3>
-              {mine.length === 0 ? (
+              <h3 className="sub">
+                커피 장부{' '}
+                <select
+                  value={byId.has(meId) ? meId : ''}
+                  onChange={(e) => { setMeId(e.target.value); saveMyId(e.target.value) }}
+                >
+                  <option value="">— 사람 선택 —</option>
+                  {players
+                    .filter((p) => withGuests || p.origin !== 'guest')
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                </select>
+              </h3>
+              {!byId.has(meId) ? (
+                <p className="muted">누구 장부를 볼지 고르세요.</p>
+              ) : mine.length === 0 ? (
                 <p className="muted">주고받은 게 딱 맞거나 아직 없습니다.</p>
               ) : (
                 <ul className="cf-ledger">
@@ -164,11 +181,11 @@ export default function CoffeeBoard({ players, matches, meId }: Props) {
                     <li key={b.otherId}>
                       {b.net > 0 ? (
                         <>
-                          <b>{name(b.otherId)}</b>님이 나에게 <b className="up">{b.net}잔</b> 빚
+                          <b>{name(b.otherId)}</b> → {name(meId)} <b className="up">{b.net}잔</b> 빚
                         </>
                       ) : (
                         <>
-                          내가 <b>{name(b.otherId)}</b>님에게 <b className="down">{-b.net}잔</b> 빚
+                          {name(meId)} → <b>{name(b.otherId)}</b> <b className="down">{-b.net}잔</b> 빚
                         </>
                       )}
                       <span className="muted"> (받음 {b.iGot} · 삼 {b.iGave})</span>

@@ -554,3 +554,9 @@ table.grid th.num, table.grid td.num { text-align: right; }
 @media (max-width: 720px) {
   .cf-cols { grid-template-columns: 1fr; }
 }
+
+/* 롤 닉 빠른 추가 — 여러 명을 쉼표로 넣으니 넓게 */
+.quick-add { margin-bottom: 12px; }
+.quick-add .row-gap { flex-wrap: nowrap; }
+.quick-add-input { flex: 1; min-width: 0; max-width: 520px; }
+.quick-add .muted { margin: 6px 0 0; font-size: 12px; }

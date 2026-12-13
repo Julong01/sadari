@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import CalendarView from './components/CalendarView'
 import Dashboard from './components/Dashboard'
-import IdentityGate from './components/IdentityGate'
 import LadderStage from './components/LadderStage'
 import ManualAssign from './components/ManualAssign'
 import MemberPool from './components/MemberPool'
@@ -17,12 +16,11 @@ import CoffeeBoard from './features/coffee/CoffeeBoard'
 import { coffeeTransfers } from './features/coffee/coffee'
 import { DEFAULT_RATING_OPTIONS, ratingBreakdowns, withRatings } from './features/rating/rating'
 import { shuffle } from './lib/ladder'
-import { clearMyId, loadMyId, saveMyId } from './lib/identity'
 import { pullRemoteState, pushFearlessReset, pushMatch, pushPlayer, removeRemotePlayer } from './lib/remoteSync'
 import { optimizeTeams, suggestLanePairs } from './lib/scoring'
 import { buildSlots } from './lib/slots'
 import { exportState, importState, loadState, saveState, uid } from './lib/storage'
-import { dateKey, playerById, usedChampionsAll } from './lib/stats'
+import { dateKey, usedChampionsAll } from './lib/stats'
 import { EMPTY_STATE, LANES, type AppState, type MatchOutcome, type MatchRecord, type Player } from './types'
 import './styles.css'
 
@@ -34,7 +32,6 @@ const PARTY_SIZE = 10 // 5v5 고정
 
 export default function App() {
   const [state, setState] = useState<AppState>(loadState)
-  const [meId, setMeId] = useState<string | null>(loadMyId)
   const [view, setView] = useState<View>('dashboard')
   const [sessionDate, setSessionDate] = useState<string>(() => dateKey(Date.now()))
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -85,8 +82,6 @@ export default function App() {
     return () => window.clearTimeout(t)
   }, [toast])
 
-  const me = meId ? playerById(state.players, meId) : undefined
-
   const ratingOptions = state.ratingOptions ?? DEFAULT_RATING_OPTIONS
   const ratings = useMemo(
     () => ratingBreakdowns(state.players, state.matches, ratingOptions),
@@ -132,6 +127,13 @@ export default function App() {
     setState((s) => ({ ...s, fearlessResets: { ...s.fearlessResets, [date]: ts } }))
     pushFearlessReset(date, ts).catch(() => setToast('동기화 실패 — 이 기기엔 저장됐습니다'))
     setToast('피어리스 초기화 — 이제부터 새로 쌓입니다')
+  }
+
+  /** 롤 닉 일괄 추가처럼 비동기로 연달아 들어와도 서로 안 덮어쓰게 함수형으로 갱신한다. */
+  function addPlayer(player: Player) {
+    playersRef.current = [...playersRef.current, player]
+    pushPlayer(player).catch(() => setToast('동기화 실패 — 이 기기엔 저장됐습니다'))
+    setState((s) => ({ ...s, players: [...s.players, player] }))
   }
 
   function handleChangePlayers(next: Player[]) {
@@ -280,8 +282,6 @@ export default function App() {
   function resetLocal() {
     if (!window.confirm('이 기기의 로컬 데이터를 전부 지울까요? (공유 데이터는 안 지워집니다)')) return
     setState(EMPTY_STATE)
-    clearMyId()
-    setMeId(null)
   }
 
   function useReroll() {
@@ -295,21 +295,6 @@ export default function App() {
 
   const stampDots = Array.from({ length: state.stampsPerReroll }, (_, i) => i < state.stamps % state.stampsPerReroll)
 
-  if (!me) {
-    return (
-      <IdentityGate
-        players={state.players}
-        onLogin={(id) => { saveMyId(id); setMeId(id) }}
-        onRegister={(player) => {
-          pushPlayer(player).catch(() => setToast('동기화 실패 — 이 기기엔 저장됐습니다'))
-          setState((s) => ({ ...s, players: [...s.players, player] }))
-          saveMyId(player.id)
-          setMeId(player.id)
-        }}
-      />
-    )
-  }
-
   return (
     <div className="app">
       <header className="topbar">
@@ -319,11 +304,6 @@ export default function App() {
             <h1>사다리 드래프트</h1>
             <p className="muted">포지션은 운으로, 팀은 점수로</p>
           </div>
-        </div>
-
-        <div className="row-gap">
-          <span className="muted">{me.name}님</span>
-          <button className="btn ghost" onClick={() => { clearMyId(); setMeId(null) }}>다른 사람으로</button>
         </div>
 
         <div className="stamp-area" title={`${state.stampsPerReroll}개 모으면 리롤 1회`}>
@@ -498,11 +478,12 @@ export default function App() {
             ratingOptions={ratingOptions}
             onChangeRatingOptions={(next) => setState((s) => ({ ...s, ratingOptions: next }))}
             onUpdatePlayer={updatePlayer}
+            onAddPlayer={addPlayer}
             onToast={setToast}
           />
         )}
 
-        {view === 'coffee' && <CoffeeBoard players={state.players} matches={state.matches} meId={me.id} />}
+        {view === 'coffee' && <CoffeeBoard players={state.players} matches={state.matches} />}
 
         {view === 'vision' && <CapturePreview />}
       </main>

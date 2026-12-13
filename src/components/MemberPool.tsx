@@ -4,6 +4,7 @@ import { uid } from '../lib/storage'
 import { LANE_LABEL, type Player, type Preset } from '../types'
 import type { RatingBreakdown, RatingOptions } from '../features/rating/rating'
 import { RatingToolbar, RiotChips, RiotDetail } from '../features/riot/RiotPanel'
+import QuickAddByRiotId from '../features/quickAdd/QuickAddByRiotId'
 import PlayerFields from './PlayerFields'
 
 interface Props {
@@ -18,6 +19,8 @@ interface Props {
   onChangeRatingOptions: (next: RatingOptions) => void
   /** 한 명만 부분 수정 — 전적 갱신처럼 비동기로 여러 번 들어와도 서로 안 덮어쓴다. */
   onUpdatePlayer: (id: string, patch: Partial<Player>) => void
+  /** 롤 닉 빠른 추가 — 비동기로 여러 명이 연달아 들어온다. */
+  onAddPlayer: (player: Player) => void
   onToast: (msg: string) => void
 }
 
@@ -34,7 +37,7 @@ const BLANK: Omit<Player, 'id'> = {
 
 export default function MemberPool({
   players, presets, selectedIds, onChangePlayers, onChangePresets, onChangeSelected,
-  ratings, ratingOptions, onChangeRatingOptions, onUpdatePlayer, onToast,
+  ratings, ratingOptions, onChangeRatingOptions, onUpdatePlayer, onAddPlayer, onToast,
 }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [draft, setDraft] = useState<Omit<Player, 'id'>>(BLANK)
@@ -106,6 +109,8 @@ export default function MemberPool({
           <span className="muted">{selectedIds.length}명 선택 / 전체 {visiblePlayers.length}명</span>
         </div>
       </div>
+
+      <QuickAddByRiotId players={players} onAdd={onAddPlayer} onToast={onToast} />
 
       <RatingToolbar
         players={players}
