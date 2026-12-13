@@ -10,6 +10,12 @@ import RecordMatch from './components/RecordMatch'
 import SessionView from './components/SessionView'
 import TeamResult, { type Assignment } from './components/TeamResult'
 import CapturePreview from './features/vision/components/CapturePreview'
+import AllRandomStage from './features/allRandom/AllRandomStage'
+import type { LanePair } from './features/allRandom/allRandom'
+import AuctionStage from './features/auction/AuctionStage'
+import CoffeeBoard from './features/coffee/CoffeeBoard'
+import { coffeeTransfers } from './features/coffee/coffee'
+import { DEFAULT_RATING_OPTIONS, ratingBreakdowns, withRatings } from './features/rating/rating'
 import { shuffle } from './lib/ladder'
 import { clearMyId, loadMyId, saveMyId } from './lib/identity'
 import { pullRemoteState, pushFearlessReset, pushMatch, pushPlayer, removeRemotePlayer } from './lib/remoteSync'
@@ -20,9 +26,9 @@ import { dateKey, playerById, usedChampionsAll } from './lib/stats'
 import { EMPTY_STATE, LANES, type AppState, type MatchOutcome, type MatchRecord, type Player } from './types'
 import './styles.css'
 
-type View = 'dashboard' | 'calendar' | 'session' | 'draft' | 'members' | 'vision'
+type View = 'dashboard' | 'calendar' | 'session' | 'draft' | 'members' | 'coffee' | 'vision'
 /** 새 세트 화면 안에서의 단계 — 참가자를 다 뽑기 전엔 방법을 고를 수 없다. */
-type DraftMode = 'pick' | 'ladder' | 'manual'
+type DraftMode = 'pick' | 'ladder' | 'manual' | 'allRandom' | 'auction'
 
 const PARTY_SIZE = 10 // 5v5 고정
 
@@ -35,6 +41,8 @@ export default function App() {
   const [assignments, setAssignments] = useState<Assignment[] | null>(null)
   const [confirmed, setConfirmed] = useState<Assignment[] | null>(null)
   const [draftMode, setDraftMode] = useState<DraftMode>('pick')
+  /** 올랜덤처럼 챔프까지 미리 정해진 판 — 기록 화면에 채워서 넘긴다. */
+  const [presetChampions, setPresetChampions] = useState<Record<string, string> | undefined>()
   const [toast, setToast] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -53,7 +61,11 @@ export default function App() {
         }
         setState((s) => ({
           ...s,
-          players: remote.players,
+          // riot 컬럼 마이그레이션 전 DB면 원격 행에 Riot 정보가 없다 — 이 기기에 있던 건 살린다.
+          players: remote.players.map((rp) => {
+            const local = s.players.find((p) => p.id === rp.id)
+            return local && !rp.riotId && local.riotId ? { ...rp, riotId: local.riotId, riot: local.riot } : rp
+          }),
           matches: remote.matches,
           fearlessResets: remote.fearlessResets,
         }))
@@ -75,12 +87,32 @@ export default function App() {
 
   const me = meId ? playerById(state.players, meId) : undefined
 
+  const ratingOptions = state.ratingOptions ?? DEFAULT_RATING_OPTIONS
+  const ratings = useMemo(
+    () => ratingBreakdowns(state.players, state.matches, ratingOptions),
+    [state.players, state.matches, ratingOptions],
+  )
+
   const picked = useMemo(
     // 사다리 출발 순서까지 고정이면 재미가 없다. 고른 순서를 매번 섞는다.
-    () => shuffle(state.players.filter((p) => selectedIds.includes(p.id))),
+    // 팀 편성 쪽엔 보정 점수(ratingAdj)를 얹은 사본을 넘긴다 — 원본 state엔 안 남는다.
+    () => shuffle(withRatings(state.players.filter((p) => selectedIds.includes(p.id)), ratings)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedIds, state.players],
+    [selectedIds, state.players, ratings],
   )
+
+  // 비동기(전적 갱신)로 여러 번 들어오는 단건 수정용 — 항상 최신 players를 보게 ref로 든다.
+  const playersRef = useRef(state.players)
+  playersRef.current = state.players
+
+  function updatePlayer(id: string, patch: Partial<Player>) {
+    const current = playersRef.current.find((p) => p.id === id)
+    if (!current) return
+    const next = { ...current, ...patch }
+    playersRef.current = playersRef.current.map((p) => (p.id === id ? next : p))
+    pushPlayer(next).catch(() => setToast('동기화 실패 — 이 기기엔 저장됐습니다'))
+    setState((s) => ({ ...s, players: s.players.map((p) => (p.id === id ? { ...p, ...patch } : p)) }))
+  }
 
   const slots = useMemo(() => buildSlots(picked.length, 'auto'), [picked.length])
 
@@ -129,13 +161,11 @@ export default function App() {
     setConfirmed(null)
   }
 
-  /** 사다리 없이 바로 — 라인 배정 + optimizeTeams(라인 내 스왑)로 밸런스를 맞춘 팀을 제안한다. */
-  function handleBalanceSuggest() {
+  /** 라인별 A/B 페어 → 10칸 배정. 밸런스 추천·올랜덤·경매가 같이 쓴다. */
+  function applyPairs(pairs: LanePair[], champions?: Record<string, string>) {
     const tenSlots = buildSlots(PARTY_SIZE, 'teams')
-    const pairs = optimizeTeams(suggestLanePairs(picked))
     const next: Assignment[] = []
     for (const pair of pairs) {
-      if (!pair.lane) continue // suggestLanePairs는 항상 라인을 채우므로 실제로는 안 옴
       const li = LANES.indexOf(pair.lane)
       next.push({ slot: tenSlots[li], player: pair.a })
       next.push({ slot: tenSlots[5 + li], player: pair.b })
@@ -143,6 +173,13 @@ export default function App() {
     next.sort((a, b) => tenSlots.indexOf(a.slot) - tenSlots.indexOf(b.slot))
     setAssignments(next)
     setConfirmed(null)
+    setPresetChampions(champions && Object.keys(champions).length > 0 ? champions : undefined)
+  }
+
+  /** 사다리 없이 바로 — 라인 배정 + optimizeTeams(라인 내 스왑)로 밸런스를 맞춘 팀을 제안한다. */
+  function handleBalanceSuggest() {
+    // suggestLanePairs는 항상 라인을 채우므로 null 필터는 타입용일 뿐이다.
+    applyPairs(optimizeTeams(suggestLanePairs(picked)).filter((p): p is LanePair => p.lane !== null))
   }
 
   /**
@@ -184,6 +221,7 @@ export default function App() {
     setAssignments(null)
     setConfirmed(null)
     setDraftMode('pick')
+    setPresetChampions(undefined)
   }
 
   function saveMatch(winner: MatchOutcome, finalOrder: Assignment[], champions: MatchRecord['champions']) {
@@ -226,10 +264,12 @@ export default function App() {
     }))
     setAssignments(null)
     setConfirmed(null)
+    setPresetChampions(undefined)
     setSelectedIds([])
     setSessionDate(todayKey)
     setView('session')
-    setToast('기록 완료 — 스탬프 +1')
+    const coffee = coffeeTransfers([match]).length
+    setToast(coffee > 0 ? `기록 완료 — 스탬프 +1 · ☕ 커피 ${coffee}잔 이동` : '기록 완료 — 스탬프 +1')
   }
 
   /**
@@ -249,6 +289,7 @@ export default function App() {
     setState((s) => ({ ...s, stamps: s.stamps - s.stampsPerReroll }))
     setAssignments(null)
     setConfirmed(null)
+    setPresetChampions(undefined)
     setToast('리롤권 사용 — 다시 돌려주세요')
   }
 
@@ -328,6 +369,7 @@ export default function App() {
           // 게스트는 MemberPool에서 기본 숨김이라, 탭 숫자도 크루 고정 멤버만 센다 —
           // 안 그러면 게스트 추가할 때마다 숫자만 몰래 올라가서 숨김 필터랑 안 맞는다.
           ['members', `멤버 ${state.players.filter((p) => p.origin === 'crew').length}`],
+          ['coffee', '☕ 커피'],
           ['vision', '캡쳐(베타)'],
         ] as [View, string][]).map(([id, label]) => (
           <button key={id} className={`tab ${view === id ? 'on' : ''}`} onClick={() => setView(id)}>
@@ -392,6 +434,8 @@ export default function App() {
                     <button className="btn primary" onClick={() => setDraftMode('ladder')}>랜덤 사다리</button>
                     <button className="btn primary" onClick={handleBalanceSuggest}>밸런스 추천</button>
                     <button className="btn primary" onClick={() => setDraftMode('manual')}>수동 배정</button>
+                    <button className="btn primary" onClick={() => setDraftMode('allRandom')}>🎲 올랜덤</button>
+                    <button className="btn primary" onClick={() => setDraftMode('auction')}>💰 경매</button>
                   </div>
                 ) : (
                   <p className="empty">정확히 {PARTY_SIZE}명이어야 팀을 짤 수 있습니다.</p>
@@ -407,6 +451,20 @@ export default function App() {
               <ManualAssign players={picked} onConfirm={(a) => { setAssignments(a); setConfirmed(null) }} />
             )}
 
+            {!assignments && draftMode === 'allRandom' && (
+              <AllRandomStage
+                players={picked}
+                banned={bannedToday}
+                rerollsLeft={rerollsLeft}
+                onUseReroll={() => setState((s) => ({ ...s, stamps: s.stamps - s.stampsPerReroll }))}
+                onResolved={applyPairs}
+              />
+            )}
+
+            {!assignments && draftMode === 'auction' && (
+              <AuctionStage players={picked} matches={state.matches} onResolved={(pairs) => applyPairs(pairs)} />
+            )}
+
             {assignments && (
               <TeamResult
                 assignments={assignments}
@@ -420,6 +478,8 @@ export default function App() {
                 assignments={confirmed}
                 onSave={saveMatch}
                 banned={bannedToday}
+                initialChampions={presetChampions}
+                matches={state.matches}
                 onBack={() => setConfirmed(null)}
               />
             )}
@@ -434,8 +494,15 @@ export default function App() {
             onChangePlayers={handleChangePlayers}
             onChangePresets={(presets) => setState((s) => ({ ...s, presets }))}
             onChangeSelected={setSelectedIds}
+            ratings={ratings}
+            ratingOptions={ratingOptions}
+            onChangeRatingOptions={(next) => setState((s) => ({ ...s, ratingOptions: next }))}
+            onUpdatePlayer={updatePlayer}
+            onToast={setToast}
           />
         )}
+
+        {view === 'coffee' && <CoffeeBoard players={state.players} matches={state.matches} meId={me.id} />}
 
         {view === 'vision' && <CapturePreview />}
       </main>

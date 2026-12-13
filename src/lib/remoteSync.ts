@@ -8,6 +8,7 @@
 import { dateKey } from './stats'
 import { getCrewId, getSupabaseClient, isSupabaseConfigured } from './supabase'
 import { LANES, type Lane, type MatchOutcome, type MatchRecord, type Player } from '../types'
+import type { RiotSnapshot } from '../../server/riot'
 
 interface PlayerRow {
   id: string
@@ -20,6 +21,9 @@ interface PlayerRow {
   main_champions: string[]
   manual_score: number
   active: boolean
+  /** 나중에 추가된 컬럼(docs/db.md 마이그레이션). 적용 전 DB엔 없다. */
+  riot_id?: string | null
+  riot_snapshot?: RiotSnapshot | null
 }
 
 interface MatchRow {
@@ -50,6 +54,8 @@ export function playerToRow(p: Player, crewId: string): PlayerRow {
     main_champions: p.mainChampions,
     manual_score: p.manualScore,
     active: p.active,
+    riot_id: p.riotId ?? null,
+    riot_snapshot: p.riot ?? null,
   }
 }
 
@@ -65,7 +71,18 @@ export function rowToPlayer(row: PlayerRow): Player {
     mainChampions: row.main_champions ?? [],
     manualScore: row.manual_score,
     active: row.active,
+    ...(row.riot_id ? { riotId: row.riot_id } : {}),
+    ...(row.riot_snapshot ? { riot: row.riot_snapshot } : {}),
   }
+}
+
+/**
+ * riot_id/riot_snapshot 컬럼 마이그레이션 전 DB면 PostgREST가 "그런 컬럼 없음"(PGRST204)
+ * 으로 upsert 전체를 거절한다. 그때는 Riot 필드만 빼고 다시 보낸다 — 마이그레이션을
+ * 안 돌린 크루도 기존 기능이 안 깨지게. (Riot 정보는 그 기기 로컬에만 남는다)
+ */
+export function isMissingColumnError(error: { code?: string; message?: string } | null): boolean {
+  return !!error && (error.code === 'PGRST204' || /riot_(id|snapshot)/.test(error.message ?? ''))
 }
 
 /**
@@ -169,7 +186,17 @@ export async function pushFearlessReset(date: string, ts: number): Promise<void>
 
 export async function pushPlayer(p: Player): Promise<void> {
   if (!isSupabaseConfigured()) return
-  const { error } = await getSupabaseClient().from('player').upsert(playerToRow(p, getCrewId()))
+  const supabase = getSupabaseClient()
+  const row = playerToRow(p, getCrewId())
+  const { error } = await supabase.from('player').upsert(row)
+  if (isMissingColumnError(error)) {
+    const { riot_id: _id, riot_snapshot: _snap, ...legacy } = row
+    void _id
+    void _snap
+    const { error: retryErr } = await supabase.from('player').upsert(legacy)
+    if (retryErr) throw retryErr
+    return
+  }
   if (error) throw error
 }
 

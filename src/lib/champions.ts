@@ -9,6 +9,11 @@ export interface ChampionInfo {
   name: string
   /** 정사각 초상화. 버전을 못 구했을 때(캐시 없이 오프라인 등)만 없다. */
   imageUrl: string
+  /**
+   * Data Dragon 역할 태그(Fighter/Tank/Mage/Assassin/Marksman/Support). 올랜덤의
+   * "라인 성향 반영" 챔프 뽑기에 쓴다. 태그 도입 전 캐시엔 없어서 옵셔널.
+   */
+  tags?: string[]
 }
 
 const VERSIONS_URL = 'https://ddragon.leagueoflegends.com/api/versions.json'
@@ -47,10 +52,10 @@ async function fetchChampions(): Promise<ChampionInfo[]> {
   const versions = (await fetch(VERSIONS_URL).then((r) => r.json())) as string[]
   const version = versions[0]
   const data = (await fetch(CHAMPION_URL(version)).then((r) => r.json())) as {
-    data: Record<string, { id: string; name: string }>
+    data: Record<string, { id: string; name: string; tags?: string[] }>
   }
   const champions = Object.values(data.data)
-    .map((c) => ({ id: c.id, name: c.name, imageUrl: IMAGE_URL(version, c.id) }))
+    .map((c) => ({ id: c.id, name: c.name, imageUrl: IMAGE_URL(version, c.id), tags: c.tags ?? [] }))
     .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
   writeCache({ version, fetchedAt: Date.now(), champions })
   return champions
@@ -61,7 +66,9 @@ let inflight: Promise<ChampionInfo[]> | null = null
 /** 여러 컴포넌트가 동시에 불러도 fetch는 한 번만 나가게 프로미스를 공유한다. */
 export function loadChampions(): Promise<ChampionInfo[]> {
   const cached = readCache()
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+  // 태그 필드 도입 전 캐시는 아직 신선해도 다시 받는다 — 올랜덤 라인 성향이 태그를 본다.
+  const hasTags = !!cached?.champions[0]?.tags
+  if (cached && hasTags && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
     return Promise.resolve(cached.champions)
   }
   if (!inflight) {

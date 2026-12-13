@@ -1,3 +1,5 @@
+import type { RiotSnapshot } from '../server/riot'
+
 export const LANES = ['TOP', 'JUG', 'MID', 'ADC', 'SUP'] as const
 export type Lane = (typeof LANES)[number]
 
@@ -61,6 +63,15 @@ export interface Player {
   /** 명단에서 잠시 빼고 싶을 때. 삭제와 구분한다. */
   active: boolean
   memo?: string
+  /** Riot ID("이름#태그"). 있으면 솔랭 티어·최근 전적을 불러올 수 있다. */
+  riotId?: string
+  /** 마지막으로 불러온 솔랭 스냅샷. 내전은 Riot API가 안 줘서 여기 없다. */
+  riot?: RiotSnapshot
+  /**
+   * 계산된 보정 점수(내전 Elo + 솔랭 폼). 저장하지 않는 런타임 값 — 팀 편성 직전에
+   * features/rating이 채워서 넘긴다. 없으면 0.
+   */
+  ratingAdj?: number
 }
 
 /** 저장된 멤버 조합. 매번 고르는 게 제일 귀찮아서 통째로 불러온다. */
@@ -116,6 +127,8 @@ export interface AppState {
    * 필요할 때 버튼 하나로 갱신한다(판 기록 자체는 안 지움). 다른 날짜엔 영향 없다.
    */
   fearlessResets: Record<string, number>
+  /** 팀 편성 점수에 얹을 보정(features/rating). 기기별 설정. */
+  ratingOptions: { internal: boolean; riotForm: boolean }
 }
 
 export const EMPTY_STATE: AppState = {
@@ -126,4 +139,5 @@ export const EMPTY_STATE: AppState = {
   stamps: 0,
   fearlessResets: {},
   stampsPerReroll: 3,
+  ratingOptions: { internal: true, riotForm: true },
 }

@@ -50,7 +50,7 @@ export const LANE_FIT_LABEL: Record<LaneFitKind, string> = {
 
 /** 특정 라인에 섰을 때의 실효 점수. 팀 밸런스는 이 값의 합으로 본다. */
 export function effectiveScore(player: Player, lane: Lane | null): number {
-  const raw = tierScore(player.tier, player.division) + player.manualScore
+  const raw = tierScore(player.tier, player.division) + player.manualScore + (player.ratingAdj ?? 0)
   return Math.max(0, raw) * LANE_FIT[laneFitKind(player, lane)]
 }
 

@@ -67,6 +67,15 @@ export default function PlayerFields({ draft, onChange }: Props) {
         ))}
       </div>
 
+      <div className="row-gap">
+        <span className="field-label">Riot ID</span>
+        <input
+          placeholder="이름#KR1 (선택)"
+          value={draft.riotId ?? ''}
+          onChange={(e) => onChange({ ...draft, riotId: e.target.value.trim() ? e.target.value : undefined })}
+        />
+      </div>
+
       <div className="champ-inputs">
         <span className="field-label">주챔 (최대 3)</span>
         {[0, 1, 2].map((i) => (
